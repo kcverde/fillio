@@ -72,7 +72,7 @@ jobs:
               -c.win.azureSignOptions.publisherName="$AZURE_SIGNING_PUBLISHER")
           fi
           npx electron-builder --win nsis portable "${extra[@]}" --publish never
-      - name: Old Folio cannot reopen during a Windows update
+      - name: Old Fillio cannot reopen during a Windows update
         shell: pwsh
         run: |
           $nsis = node -e "require('app-builder-lib/out/toolsets/windows').getMakeNsisPath().then(x => console.log(JSON.stringify(x)))" | ConvertFrom-Json
@@ -85,19 +85,19 @@ jobs:
       - name: Packaged app starts (Windows)
         shell: pwsh
         run: |
-          $p = Start-Process -FilePath "release/win-unpacked/Folio.exe" -PassThru
+          $p = Start-Process -FilePath "release/win-unpacked/Fillio.exe" -PassThru
           Start-Sleep -Seconds 20
-          if ($p.HasExited) { throw "Folio exited with code $($p.ExitCode)" }
+          if ($p.HasExited) { throw "Fillio exited with code $($p.ExitCode)" }
           Stop-Process -Id $p.Id -Force
       - uses: actions/upload-artifact@v7
         with:
-          name: folio-windows
+          name: fillio-windows
           overwrite: true
           if-no-files-found: error
           path: |
-            release/Folio-Setup.exe
-            release/Folio-Setup.exe.blockmap
-            release/Folio-Portable.exe
+            release/Fillio-Setup.exe
+            release/Fillio-Setup.exe.blockmap
+            release/Fillio-Portable.exe
             release/latest.yml
 
   macos:
@@ -129,22 +129,22 @@ jobs:
           npx electron-builder --mac "${extra[@]}" --publish never
       - name: Packaged app starts (macOS)
         run: |
-          codesign --verify --deep --verbose=2 release/mac-universal/Folio.app
-          release/mac-universal/Folio.app/Contents/MacOS/Folio > app.log 2>&1 &
+          codesign --verify --deep --verbose=2 release/mac-universal/Fillio.app
+          release/mac-universal/Fillio.app/Contents/MacOS/Fillio > app.log 2>&1 &
           pid=$!
           sleep 20
           if ! kill -0 "$pid"; then cat app.log; exit 1; fi
           kill "$pid"
       - uses: actions/upload-artifact@v7
         with:
-          name: folio-macos
+          name: fillio-macos
           overwrite: true
           if-no-files-found: error
           path: |
-            release/Folio-mac.dmg
-            release/Folio-mac.dmg.blockmap
-            release/Folio-mac.zip
-            release/Folio-mac.zip.blockmap
+            release/Fillio-mac.dmg
+            release/Fillio-mac.dmg.blockmap
+            release/Fillio-mac.zip
+            release/Fillio-mac.zip.blockmap
             release/latest-mac.yml
 
   linux:
@@ -166,18 +166,18 @@ jobs:
         run: bash scripts/apt-repo.sh
       - name: Packaged app starts (Linux)
         run: |
-          xvfb-run -a release/linux-unpacked/folio --no-sandbox > app.log 2>&1 &
+          xvfb-run -a release/linux-unpacked/fillio --no-sandbox > app.log 2>&1 &
           sleep 20
-          if ! pgrep -f linux-unpacked/folio > /dev/null; then cat app.log; exit 1; fi
-          pkill -f linux-unpacked/folio
+          if ! pgrep -f linux-unpacked/fillio > /dev/null; then cat app.log; exit 1; fi
+          pkill -f linux-unpacked/fillio
       - uses: actions/upload-artifact@v7
         with:
-          name: folio-linux
+          name: fillio-linux
           overwrite: true
           if-no-files-found: error
           path: |
-            release/Folio-linux-x86_64.AppImage
-            release/Folio-linux-amd64.deb
+            release/Fillio-linux-x86_64.AppImage
+            release/Fillio-linux-amd64.deb
             release/latest-linux.yml
             release/Packages
             release/Packages.gz

@@ -295,7 +295,7 @@ export function AiPanel({ pdf, docId, persist, docName, context, onClearContext,
       setBusy(null);
       setMessages((list) => {
         const next = list.slice();
-        next[next.length - 1] = { role: "assistant", content: "", error: { message: "Folio couldn't send that question." } };
+        next[next.length - 1] = { role: "assistant", content: "", error: { message: "Fillio couldn't send that question." } };
         return next;
       });
     }
@@ -334,7 +334,7 @@ export function AiPanel({ pdf, docId, persist, docName, context, onClearContext,
 
       <div className="ai-body" ref={listRef}>
         {!ai ? (
-          <div className="ai-card"><p>Ask AI is available in the Folio desktop app.</p></div>
+          <div className="ai-card"><p>Ask AI is available in the Fillio desktop app.</p></div>
         ) : !status ? (
           <p className="ai-checking">Checking connections…</p>
         ) : provider === "chatgpt" && !chatgptConnected ? (
@@ -346,13 +346,13 @@ export function AiPanel({ pdf, docId, persist, docName, context, onClearContext,
               {signingIn ? "Open the sign-in page again" : "Continue with ChatGPT"}
             </button>
             {signingIn && <p className="fine">Finish signing in in your browser, then come back here.</p>}
-            <p className="fine">When you ask, Folio sends your question and the document's text to OpenAI. Nothing is sent otherwise.</p>
+            <p className="fine">When you ask, Fillio sends your question and the document's text to OpenAI. Nothing is sent otherwise.</p>
           </div>
         ) : provider === "claude" && !(status.claude.installed && status.claude.loggedIn) ? (
           <div className="ai-card">
             <h3>Use your Claude subscription</h3>
             {!status.claude.installed ? (
-              <p>Folio uses Claude Code, Anthropic's official app, signed in with your own Claude Pro or Max account. Install Claude Code, sign in once, then check again.</p>
+              <p>Fillio uses Claude Code, Anthropic's official app, signed in with your own Claude Pro or Max account. Install Claude Code, sign in once, then check again.</p>
             ) : (
               <p>Claude Code is installed but not signed in. Open a terminal, run <code>claude</code>, and sign in with your Claude account.</p>
             )}
@@ -360,13 +360,13 @@ export function AiPanel({ pdf, docId, persist, docName, context, onClearContext,
               {!status.claude.installed && <a className="btn ghost" href={CLAUDE_CODE_URL} target="_blank" rel="noreferrer">Get Claude Code</a>}
               <button className="btn primary" onClick={async () => setStatus({ ...status, claude: await ai.recheckClaude() })}>Check again</button>
             </div>
-            <p className="fine">Folio never sees your Claude password or tokens. When you ask, it sends your question and the document's text to Anthropic through Claude Code.</p>
+            <p className="fine">Fillio never sees your Claude password or tokens. When you ask, it sends your question and the document's text to Anthropic through Claude Code.</p>
           </div>
         ) : askProvider === "agy" && !connected.agy ? (
           <div className="ai-card">
             <h3>Use your Antigravity subscription</h3>
             {!status.agy?.installed ? (
-              <p>Folio uses the Antigravity CLI (<code>agy</code>), signed in with your Google AI or Antigravity subscription. Install it, sign in once, then check again.</p>
+              <p>Fillio uses the Antigravity CLI (<code>agy</code>), signed in with your Google AI or Antigravity subscription. Install it, sign in once, then check again.</p>
             ) : (
               <p>Antigravity CLI is installed but not signed in. Open a terminal, run <code>agy</code>, and sign in with your Google account.</p>
             )}
@@ -375,7 +375,7 @@ export function AiPanel({ pdf, docId, persist, docName, context, onClearContext,
               <button className="btn primary" onClick={async () => setStatus({ ...status, agy: await ai.recheckAgy() })}>Check again</button>
             </div>
             <button className="link small" onClick={() => { saveAiPreference("folio:ai-gemini-mode", "api"); onSettings(); }}>Or use a Gemini API key</button>
-            <p className="fine">Folio never sees your Google password or tokens. When you ask, it sends your question and the document's text through the Antigravity CLI with tools blocked.</p>
+            <p className="fine">Fillio never sees your Google password or tokens. When you ask, it sends your question and the document's text through the Antigravity CLI with tools blocked.</p>
           </div>
         ) : askProvider === "gemini" && !connected.gemini ? (
           <div className="ai-card">
@@ -402,7 +402,7 @@ export function AiPanel({ pdf, docId, persist, docName, context, onClearContext,
           <>
             {provider === "chatgpt" && !status.chatgpt.welcomeSeen && (
               <div className="ai-card ai-welcome">
-                <p><strong>You're connected{status.chatgpt.email ? ` as ${status.chatgpt.email}` : ""}.</strong> Questions you ask in Folio use your ChatGPT plan. You can manage usage in ChatGPT settings.</p>
+                <p><strong>You're connected{status.chatgpt.email ? ` as ${status.chatgpt.email}` : ""}.</strong> Questions you ask in Fillio use your ChatGPT plan. You can manage usage in ChatGPT settings.</p>
                 <div className="ai-card-actions">
                   <a className="btn ghost" href={USAGE_URL} target="_blank" rel="noreferrer">Manage usage</a>
                   <button className="btn primary" onClick={async () => { await ai.chatgptWelcomeSeen(); setStatus(await ai.status()); }}>Got it</button>

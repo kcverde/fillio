@@ -57,7 +57,7 @@ export class DocumentTabs {
   private changed() {
     this.revision++;
     const selected = this.entry(this.active);
-    document.title = selected?.name ? selected.name + " — Folio" : "Folio";
+    document.title = selected?.name ? selected.name + " — Fillio" : "Fillio";
     window.folioDesktop?.setCanPrint?.(!!selected?.contentId);
     for (const fn of this.listeners) fn();
   }

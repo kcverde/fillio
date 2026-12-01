@@ -1,6 +1,8 @@
-# Working on Folio (notes for AI coding agents and maintainers)
+# Working on Fillio (notes for AI coding agents and maintainers)
 
-Folio ships for **Windows, macOS, and Linux from one codebase**. Every change and every release must reach all three.
+Fillio is a fork of [Forward-Future/folio](https://github.com/Forward-Future/folio) focused on adding local reusable information storage and AI-assisted PDF form filling (plus capturing manually entered form data for future reuse). Internal IPC channels (`folio:*`), CSS prefixes (`.folio-*`), and `window.folioDesktop` are kept intact to minimize merge conflicts with `upstream`.
+
+Fillio ships for **Windows, macOS, and Linux from one codebase**. Every change and every release must reach all three.
 
 ## Releasing: one way only
 

@@ -2,7 +2,7 @@ import { readdirSync } from "node:fs";
 import path from "node:path";
 import { RELEASE_ARTIFACTS } from "./check-release.mjs";
 
-export const SOURCE_REPO = "Forward-Future/folio";
+export const SOURCE_REPO = "kcverde/fillio";
 export const WORKFLOW = "release-build.yml";
 
 // Run this in the trusted publisher. A workflow in an unmerged tag could claim its own checks passed.

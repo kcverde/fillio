@@ -93,14 +93,14 @@ const getArtifactIds = () => artifactIds(api(`actions/runs/${runId}/artifacts?pe
 const ids = getArtifactIds();
 
 const body = [
-  notes || `Folio ${version}.`,
+  notes || `Fillio ${version}.`,
   "",
   "## Download",
-  "- **Windows:** **Folio-Setup.exe** (updates itself), or **Folio-Portable.exe** to run without installing.",
-  "- **macOS:** **Folio-mac.dmg** (Apple Silicon and Intel). Developer ID builds update automatically. For ad-hoc builds, see the first-launch instructions in the [README](https://github.com/Forward-Future/folio#download).",
-  "- **Linux:** **Folio-linux-amd64.deb** for Ubuntu/Debian (after that, updates arrive with your system updates), or **Folio-linux-x86_64.AppImage** (updates itself) for other distributions.",
+  "- **Windows:** **Fillio-Setup.exe** (updates itself), or **Fillio-Portable.exe** to run without installing.",
+  "- **macOS:** **Fillio-mac.dmg** (Apple Silicon and Intel). Developer ID builds update automatically.",
+  "- **Linux:** **Fillio-linux-amd64.deb** for Ubuntu/Debian, or **Fillio-linux-x86_64.AppImage** (updates itself) for other distributions.",
 ].join("\n");
-const folder = mkdtempSync(path.join(tmpdir(), "folio-release-"));
+const folder = mkdtempSync(path.join(tmpdir(), "fillio-release-"));
 try {
   gh(["run", "download", String(runId), "--repo", SOURCE_REPO, "--dir", folder], { stdio: "inherit" });
   const files = releaseFiles(folder);
@@ -108,7 +108,7 @@ try {
   writeFileSync(notesFile, body);
   verifyReleaseTag(api, tag, tagObject, commit);
   if (successfulAttempt(findBuild(), runId) !== attempt || getArtifactIds() !== ids) throw new Error("The build changed during download. Run --publish-only again.");
-  gh(["release", "create", tag, "--repo", RELEASES_REPO, "--title", `Folio ${version}`, "--notes-file", notesFile, ...files], { stdio: "inherit" });
+  gh(["release", "create", tag, "--repo", RELEASES_REPO, "--title", `Fillio ${version}`, "--notes-file", notesFile, ...files], { stdio: "inherit" });
 } finally {
   rmSync(folder, { recursive: true, force: true });
 }
@@ -120,5 +120,5 @@ if (problems.length) {
   process.exit(1);
 }
 
-console.log(`\nFolio ${version} is live for Windows, macOS, and Linux: https://github.com/${RELEASES_REPO}/releases/tag/${tag}`);
+console.log(`\nFillio ${version} is live for Windows, macOS, and Linux: https://github.com/${RELEASES_REPO}/releases/tag/${tag}`);
 console.log("Installed copies will see it within a few hours (or on next launch).");

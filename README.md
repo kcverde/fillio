@@ -1,40 +1,30 @@
-# Folio
+# Fillio
 
-A fast, clean PDF reader for Windows, macOS, and Linux. Read, highlight, annotate, sign, and ask AI about your
-documents. Free and open source, with no Folio account required.
+A fast, clean PDF reader, editor, and smart AI-powered form filler for Windows, macOS, and Linux — forked from [Forward-Future/folio](https://github.com/Forward-Future/folio).
 
-![Folio with the Ask AI panel open, answering a question about the document with page citations](docs/screenshots/ask-ai.png)
+Read, highlight, annotate, sign, ask AI about your documents, and save reusable personal/organization information that AI can intelligently fill into PDF forms (and automatically learn from forms you fill out manually). Free and open source, local-first, with no account required.
 
-| Highlights and notes | Search |
-| --- | --- |
-| ![Color highlights in a document, with their notes in the sidebar](docs/screenshots/highlights-and-notes.png) | ![Searching a document in the dark theme, with every match highlighted and a list of matching pages](docs/screenshots/search.png) |
+## Planned Form-Filling Features
 
-## Download
+- **Saved Information Vault:** Store personal, business, and custom profile details locally on your device.
+- **Smart AI Form Fill:** Let AI inspect PDF form fields and intelligently fill them using your saved information (with review before saving).
+- **Learn from Manual Entry:** Automatically detect and offer to save new information whenever you fill out a PDF form manually, making future forms effortless.
 
-| Platform | Download | Updates |
-| --- | --- | --- |
-| **Windows** 10/11 (64-bit) | [Folio-Setup.exe](https://github.com/Forward-Future/folio-releases/releases/latest/download/Folio-Setup.exe) | Automatic |
-| **macOS** 12 or later (Apple Silicon and Intel) | [Folio-mac.dmg](https://github.com/Forward-Future/folio-releases/releases/latest/download/Folio-mac.dmg) | Folio tells you when a new version is out |
-| **Linux**: Ubuntu, Debian, and derivatives (64-bit) | [Folio-linux-amd64.deb](https://github.com/Forward-Future/folio-releases/releases/latest/download/Folio-linux-amd64.deb) | Automatic, with your system updates (apt) |
-| **Linux**: other distributions (64-bit) | [Folio-linux-x86_64.AppImage](https://github.com/Forward-Future/folio-releases/releases/latest/download/Folio-linux-x86_64.AppImage) | Automatic |
+## Development
 
-[All releases](https://github.com/Forward-Future/folio-releases/releases) · [Changelog](CHANGELOG.md) · Prefer not to
-install on Windows? **Folio-Portable.exe** on the release page runs as-is (it doesn't auto-update).
+```bash
+npm install
+npm run dev      # Vite dev server (browser preview)
+npm run app      # Build and launch Electron desktop app
+npm test         # Vitest unit tests
+npm run smoke    # Electron end-to-end smoke tests
+```
 
-Folio's builds aren't signed with paid developer certificates yet, so the first launch needs one extra step:
+## Upstream
 
-- **Windows:** if SmartScreen warns, choose **More info → Run anyway**.
-- **macOS:** open the DMG and drag Folio to Applications. The first time you open it, macOS says it can't verify the
-  developer: click **Done**, then go to **System Settings → Privacy & Security** and click **Open Anyway**.
-- **Linux (.deb):** `sudo apt install ./Folio-linux-amd64.deb`, then open Folio from your applications menu. The
-  package adds Folio's signed apt repository, so new versions arrive with your regular system updates (or
-  `sudo apt update && sudo apt upgrade`). Copies installed from a .deb before 1.9 need the new .deb installed once.
-- **Linux (AppImage):** make it executable (`chmod +x Folio-linux-x86_64.AppImage`) and run it. AppImages need FUSE 2:
-  `sudo apt install libfuse2t64` on Ubuntu 24.04 or later, `libfuse2` on older releases.
+Fillio is a fork of [Folio](https://github.com/Forward-Future/folio) by Forward Future (MIT License). All existing Folio features below are inherited from upstream.
 
-Or build Folio yourself from source (below).
-
-## Features
+## Inherited Folio Features
 
 ### Open PDFs and web links
 

@@ -24,12 +24,12 @@ export function ChangelogDialog({ upgradeNotes, onClose }: { upgradeNotes?: Rele
       <div className="changelog">
         {upgradeNotes ? upgradeNotes.map((r) => (
           <section key={r.version}>
-            <h3>Folio {r.version}</h3>
+            <h3>Fillio {r.version}</h3>
             <ChangeList release={r} />
           </section>
         )) : releases.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE).map((r, i) => (
           <details key={r.version} open={i === 0}>
-            <summary>Folio {r.version}</summary>
+            <summary>Fillio {r.version}</summary>
             <ChangeList release={r} />
           </details>
         ))}
@@ -43,7 +43,7 @@ export function ChangelogDialog({ upgradeNotes, onClose }: { upgradeNotes?: Rele
           <span aria-live="polite">Page {page + 1} of {pages}</span>
           <button className="btn ghost" disabled={page + 1 >= pages} onClick={() => setPage(page + 1)}>Older releases</button>
         </nav>
-        <a href="https://github.com/Forward-Future/folio-releases/releases" target="_blank" rel="noreferrer">View releases on GitHub</a>
+        <a href="https://github.com/kcverde/fillio/releases" target="_blank" rel="noreferrer">View releases on GitHub</a>
       </footer>}
     </Modal>
   );

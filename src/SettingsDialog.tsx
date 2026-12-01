@@ -78,9 +78,9 @@ function Choice<T extends string>({ value, options, onChange, label }: { value: 
 
 const storedCategories = {
   notes: { label: "Saved annotations", action: "Clear annotations", question: "Clear all saved annotations?",
-    detail: "This permanently removes the highlights, drawings, text boxes, notes, and bookmarks Folio saved on this device. Your PDF files are kept." },
+    detail: "This permanently removes the highlights, drawings, text boxes, notes, and bookmarks Fillio saved on this device. Your PDF files are kept." },
   ai: { label: "Ask AI conversations", action: "Clear chats", question: "Clear all saved chats?",
-    detail: "This permanently removes the Ask AI conversations Folio saved on this device." },
+    detail: "This permanently removes the Ask AI conversations Fillio saved on this device." },
 } as const;
 
 function StoredData() {
@@ -307,8 +307,8 @@ export function SettingsDialog({ initialSection = "General", theme, onTheme, nig
               <Row label="Automatic updates" hint={autoUpdate === false
                 ? "Off: no background checks or downloads. You can still check manually."
                 : notifyOnly
-                  ? "Folio checks for new versions and lets you know; download them from the releases page."
-                  : "Downloads updates in the background and installs them when Folio closes."}>
+                  ? "Fillio checks for new versions and lets you know; download them from the releases page."
+                  : "Downloads updates in the background and installs them when Fillio closes."}>
                 <Switch label="Automatic updates" checked={autoUpdate === true} disabled={autoUpdate === null || savingUpdate} onChange={async (on) => {
                   setSavingUpdate(true);
                   setError(null);
@@ -318,7 +318,7 @@ export function SettingsDialog({ initialSection = "General", theme, onTheme, nig
                 }} />
               </Row>
             )}
-            <Row label={`Folio ${info?.version ?? ""}`.trim()} hint={updateSummary(status) || (status.checkedAt ? `Last checked ${new Date(status.checkedAt).toLocaleString()}` : undefined)}>
+            <Row label={`Fillio ${info?.version ?? ""}`.trim()} hint={updateSummary(status) || (status.checkedAt ? `Last checked ${new Date(status.checkedAt).toLocaleString()}` : undefined)}>
               {updatable ? (
                 <button className="btn ghost" disabled={status.state === "checking" || status.state === "downloading"}
                   onClick={() => status.state === "ready" ? desktop.installUpdate() : status.state === "available" ? void desktop.openDownload() : desktop.checkForUpdates()}>
@@ -330,7 +330,7 @@ export function SettingsDialog({ initialSection = "General", theme, onTheme, nig
         )}
 
         {section === "General" && <Section title="About">
-          <Row label="What's new" hint="Changes in each version of Folio.">
+          <Row label="What's new" hint="Changes in each version of Fillio.">
             <button className="btn ghost" onClick={onOpenChangelog}>View changelog</button>
           </Row>
         </Section>}

@@ -1,5 +1,5 @@
 {
-  "name": "folio-pdf-reader",
+  "name": "fillio",
   "private": true,
   "version": "1.16.1",
   "type": "module",
@@ -59,17 +59,17 @@
     "vite": "^8.3.6",
     "vitest": "^4.1.12"
   },
-  "productName": "Folio",
-  "description": "A simple, clean PDF reader for Windows, macOS, and Linux",
+  "productName": "Fillio",
+  "description": "Fillio — a smart PDF reader, editor, and AI-powered form filler",
   "license": "MIT",
-  "homepage": "https://github.com/Forward-Future/folio",
+  "homepage": "https://github.com/kcverde/fillio",
   "bugs": {
-    "url": "https://github.com/Forward-Future/folio/issues"
+    "url": "https://github.com/kcverde/fillio/issues"
   },
   "main": "electron/main.cjs",
   "build": {
-    "appId": "app.folio.reader",
-    "productName": "Folio",
+    "appId": "app.fillio.reader",
+    "productName": "Fillio",
     "electronLanguages": [
       "en-US"
     ],
@@ -96,11 +96,11 @@
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "Folio",
-      "artifactName": "Folio-Setup.exe"
+      "shortcutName": "Fillio",
+      "artifactName": "Fillio-Setup.exe"
     },
     "portable": {
-      "artifactName": "Folio-Portable.exe"
+      "artifactName": "Fillio-Portable.exe"
     },
     "fileAssociations": [
       {
@@ -114,8 +114,8 @@
     "publish": [
       {
         "provider": "github",
-        "owner": "Forward-Future",
-        "repo": "folio-releases",
+        "owner": "kcverde",
+        "repo": "fillio",
         "releaseType": "release"
       }
     ],
@@ -171,10 +171,10 @@
       ],
       "identity": "-",
       "hardenedRuntime": false,
-      "artifactName": "Folio-mac.${ext}"
+      "artifactName": "Fillio-mac.${ext}"
     },
     "dmg": {
-      "artifactName": "Folio-mac.dmg"
+      "artifactName": "Fillio-mac.dmg"
     },
     "linux": {
       "target": [
@@ -183,14 +183,14 @@
       ],
       "category": "Office",
       "icon": "build/icon.png",
-      "synopsis": "A simple, clean PDF reader",
-      "maintainer": "Forward Future <748450+mberman84@users.noreply.github.com>",
+      "synopsis": "A smart PDF reader, editor, and form filler",
+      "maintainer": "kcverde <kcverde@users.noreply.github.com>",
       "mimeTypes": [
         "application/pdf",
         "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
         "application/msword"
       ],
-      "executableName": "folio",
+      "executableName": "fillio",
       "syncDesktopName": true,
       "extraResources": [
         {
@@ -200,20 +200,20 @@
       ]
     },
     "appImage": {
-      "artifactName": "Folio-linux-x86_64.AppImage"
+      "artifactName": "Fillio-linux-x86_64.AppImage"
     },
     "deb": {
-      "artifactName": "Folio-linux-amd64.deb",
+      "artifactName": "Fillio-linux-amd64.deb",
       "afterInstall": "build/linux/after-install.tpl",
       "afterRemove": "build/linux/after-remove.tpl"
     }
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/Forward-Future/folio.git"
+    "url": "https://github.com/kcverde/fillio.git"
   },
-  "author": "Forward Future",
-  "desktopName": "folio-pdf-reader.desktop",
+  "author": "kcverde",
+  "desktopName": "fillio.desktop",
   "overrides": {
     "katex": "$katex"
   }

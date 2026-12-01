@@ -28,18 +28,18 @@
   ${AndIf} ${isUpdated}
   ${AndIf} ${isForceRun}
     ${IfNot} ${UAC_IsInnerInstance}
-      Banner::show /NOUNLOAD /set 1030 "Folio will reopen when the update finishes." "Updating Folio"
+      Banner::show /NOUNLOAD /set 1030 "Fillio will reopen when the update finishes." "Updating Fillio"
     ${EndIf}
     !insertmacro holdPreviousExecutable
   ${EndIf}
 !macroend
 
 !macro customInstall
-  WriteRegStr SHELL_CONTEXT "Software\Classes\Folio.WordDocument" "" "Word Document"
-  WriteRegStr SHELL_CONTEXT "Software\Classes\Folio.WordDocument\DefaultIcon" "" "$INSTDIR\${APP_EXECUTABLE_FILENAME},0"
-  WriteRegStr SHELL_CONTEXT "Software\Classes\Folio.WordDocument\shell\open\command" "" '"$INSTDIR\${APP_EXECUTABLE_FILENAME}" "%1"'
-  WriteRegNone SHELL_CONTEXT "Software\Classes\.docx\OpenWithProgids" "Folio.WordDocument"
-  WriteRegNone SHELL_CONTEXT "Software\Classes\.doc\OpenWithProgids" "Folio.WordDocument"
+  WriteRegStr SHELL_CONTEXT "Software\Classes\Fillio.WordDocument" "" "Word Document"
+  WriteRegStr SHELL_CONTEXT "Software\Classes\Fillio.WordDocument\DefaultIcon" "" "$INSTDIR\${APP_EXECUTABLE_FILENAME},0"
+  WriteRegStr SHELL_CONTEXT "Software\Classes\Fillio.WordDocument\shell\open\command" "" '"$INSTDIR\${APP_EXECUTABLE_FILENAME}" "%1"'
+  WriteRegNone SHELL_CONTEXT "Software\Classes\.docx\OpenWithProgids" "Fillio.WordDocument"
+  WriteRegNone SHELL_CONTEXT "Software\Classes\.doc\OpenWithProgids" "Fillio.WordDocument"
   System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
   ${If} ${Silent}
   ${AndIf} ${isUpdated}
@@ -56,8 +56,8 @@
 !macroend
 
 !macro customUnInstall
-  DeleteRegValue SHELL_CONTEXT "Software\Classes\.docx\OpenWithProgids" "Folio.WordDocument"
-  DeleteRegValue SHELL_CONTEXT "Software\Classes\.doc\OpenWithProgids" "Folio.WordDocument"
-  DeleteRegKey SHELL_CONTEXT "Software\Classes\Folio.WordDocument"
+  DeleteRegValue SHELL_CONTEXT "Software\Classes\.docx\OpenWithProgids" "Fillio.WordDocument"
+  DeleteRegValue SHELL_CONTEXT "Software\Classes\.doc\OpenWithProgids" "Fillio.WordDocument"
+  DeleteRegKey SHELL_CONTEXT "Software\Classes\Fillio.WordDocument"
   System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
 !macroend

@@ -177,7 +177,7 @@ function createGemini({ net, safeStorage, file, writeAtomic }) {
       const id = normalizeModel(model);
       if (!validModel(id)) throw new Error("Choose a Gemini model in Settings.");
       const passage = messages.at(-1)?.context;
-      if (document.truncated && !passage) throw new Error("This document exceeds Folio’s whole-document limit. Select a passage and ask again.");
+      if (document.truncated && !passage) throw new Error("This document exceeds Fillio’s whole-document limit. Select a passage and ask again.");
       const { instructions, input } = chatRequest(id, passage
         ? { ...document, text: `[Page ${passage.page}]\n${passage.text}`, truncated: true } : document, messages);
       const body = JSON.stringify({

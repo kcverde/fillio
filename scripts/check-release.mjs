@@ -8,20 +8,20 @@
 // publishing and by the daily "Release check" workflow.
 import { pathToFileURL } from "node:url";
 
-export const RELEASES_REPO = "Forward-Future/folio-releases";
+export const RELEASES_REPO = "kcverde/fillio";
 
 /** The files produced by each release job, and the update feeds whose versions must match the release. */
 export const RELEASE_ARTIFACTS = {
-  "folio-windows": [
-    { name: "Folio-Setup.exe" }, { name: "Folio-Setup.exe.blockmap" }, { name: "Folio-Portable.exe" },
+  "fillio-windows": [
+    { name: "Fillio-Setup.exe" }, { name: "Fillio-Setup.exe.blockmap" }, { name: "Fillio-Portable.exe" },
     { name: "latest.yml", feed: "yaml" },
   ],
-  "folio-macos": [
-    { name: "Folio-mac.dmg" }, { name: "Folio-mac.dmg.blockmap" }, { name: "Folio-mac.zip" },
-    { name: "Folio-mac.zip.blockmap" }, { name: "latest-mac.yml", feed: "yaml" },
+  "fillio-macos": [
+    { name: "Fillio-mac.dmg" }, { name: "Fillio-mac.dmg.blockmap" }, { name: "Fillio-mac.zip" },
+    { name: "Fillio-mac.zip.blockmap" }, { name: "latest-mac.yml", feed: "yaml" },
   ],
-  "folio-linux": [
-    { name: "Folio-linux-x86_64.AppImage" }, { name: "Folio-linux-amd64.deb" }, { name: "latest-linux.yml", feed: "yaml" },
+  "fillio-linux": [
+    { name: "Fillio-linux-x86_64.AppImage" }, { name: "Fillio-linux-amd64.deb" }, { name: "latest-linux.yml", feed: "yaml" },
     { name: "Packages", feed: "apt" }, { name: "Packages.gz" }, { name: "Release" }, { name: "InRelease" }, { name: "Release.gpg" },
   ],
 };
