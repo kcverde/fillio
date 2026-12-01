@@ -45,6 +45,7 @@ import { ContentEditor, type ContentEditorHandle, type NextSelection } from "./C
 import { VersionHistoryPanel } from "./VersionHistoryPanel";
 import { saveVersion, type PdfChange } from "./versionHistory";
 import { SettingsDialog } from "./SettingsDialog";
+import { VaultModal, type VaultAction } from "./vault/VaultModal";
 import { ChangelogDialog } from "./ChangelogDialog";
 import { PrintDialog } from "./PrintDialog";
 import type { Release } from "./releaseNotes";
@@ -273,8 +274,16 @@ export default function App({ tabs, tabKey, upgradeNotes }: { tabs: DocumentTabs
   const [printCopy, setPrintCopy] = useState<{ pdf: PDFDocumentProxy; bytes: Uint8Array; page: number; name: string } | null>(null);
   const preparingPrint = useRef(false);
   useEffect(() => () => { if (printCopy) void printCopy.pdf.loadingTask.destroy(); }, [printCopy]);
-  const [dialog, setDialog] = useState<"info" | "shortcuts" | "about" | "url" | "settings" | "ai-settings" | "changelog" | "upgrade" | null>(
+  const [dialog, setDialog] = useState<"info" | "shortcuts" | "about" | "url" | "settings" | "ai-settings" | "changelog" | "upgrade" | "vault" | "storage-settings" | null>(
     upgradeNotes.length ? "upgrade" : null);
+  const [vaultStart, setVaultStart] = useState<{ action: VaultAction; returnToStorage: boolean }>({ action: "manage", returnToStorage: false });
+  const openVault = (action: VaultAction = "manage", returnToStorage = false) => {
+    setVaultStart({ action, returnToStorage });
+    setDialog("vault");
+  };
+  useEffect(() => {
+    if (!active && dialog === "vault") setDialog(vaultStart.returnToStorage ? "storage-settings" : null);
+  }, [active, dialog, vaultStart.returnToStorage]);
   // A pasted or dropped link waits in Open from URL, so the user sees where it goes before Folio contacts it.
   const [linkDraft, setLinkDraft] = useState("");
   const openUrlDialog = (link = "") => { setLinkDraft(link); setDialog("url"); };
@@ -1269,6 +1278,10 @@ export default function App({ tabs, tabKey, upgradeNotes }: { tabs: DocumentTabs
     const onKey = (e: KeyboardEvent) => {
       if (tabs.active !== tabKey) return;
       const mod = e.ctrlKey || e.metaKey;
+      if (dialog === "vault") {
+        if (mod && ["f", "s", "p", "o", "w", "t", ",", "tab"].includes(e.key.toLowerCase())) e.preventDefault();
+        return;
+      }
       const target = e.target;
       const typing = target instanceof Element && (target.closest("input, textarea, select, .freeTextEditor") ||
         (target instanceof HTMLElement && target.isContentEditable));
@@ -1549,6 +1562,7 @@ export default function App({ tabs, tabKey, upgradeNotes }: { tabs: DocumentTabs
               <IconButton icon="search" label={keys("Search (Ctrl+F)")} active={searchOpen} onClick={() => (searchOpen ? closeSearch() : setSearchOpen(true))} />
             </>
           )}
+          {doc && <IconButton icon="vault" label="My Info / Vault" onClick={() => openVault()} />}
           <MoreMenu
             items={[
               ...(doc
@@ -1569,6 +1583,7 @@ export default function App({ tabs, tabKey, upgradeNotes }: { tabs: DocumentTabs
                     { kind: "action", icon: "expand", label: "Focus mode", shortcut: "F", onSelect: toggleFocus },
                   ] as MoreItem[])
                 : []),
+              { kind: "action", icon: "vault", label: "My Info / Vault", onSelect: () => openVault() },
               { kind: "action", icon: "settings", label: "Settings", shortcut: keys("Ctrl ,"), onSelect: () => setDialog("settings") },
               { kind: "action", icon: "keyboard", label: "Keyboard shortcuts", shortcut: "?", onSelect: () => setDialog("shortcuts") },
               { kind: "action", icon: "info", label: "About Fillio", onSelect: () => setDialog("about") },
@@ -1803,7 +1818,7 @@ export default function App({ tabs, tabKey, upgradeNotes }: { tabs: DocumentTabs
         )}
       </div>
 
-      {!doc && <Welcome active={active} onPick={pickFile} onOpenUrl={() => openUrlDialog()} onOpenRecent={file => tabs.open([{ kind: "blob", name: file.name, blob: file.data, recentId: file.id }])}
+      {!doc && <Welcome active={active} onPick={pickFile} onOpenVault={() => openVault()} onOpenUrl={() => openUrlDialog()} onOpenRecent={file => tabs.open([{ kind: "blob", name: file.name, blob: file.data, recentId: file.id }])}
         onSample={() => tabs.open([{ kind: "sample", name: "Fillio sample.pdf" }])} loading={loading} />}
 
       {loading && doc && <div className="loading-bar" />}
@@ -1831,7 +1846,9 @@ export default function App({ tabs, tabKey, upgradeNotes }: { tabs: DocumentTabs
         onPrint={() => { printPdfBytes(printCopy.bytes); setPrintCopy(null); }} onClose={() => setPrintCopy(null)} />}
       {dialog === "shortcuts" && <ShortcutsDialog onClose={() => setDialog(null)} />}
       {dialog === "about" && <AboutDialog onClose={() => setDialog(null)} />}
-      {(dialog === "settings" || dialog === "ai-settings") && <SettingsDialog initialSection={dialog === "ai-settings" ? "Ask AI" : "General"}
+      {(dialog === "settings" || dialog === "ai-settings" || dialog === "storage-settings") && <SettingsDialog
+        initialSection={dialog === "storage-settings" ? "Storage" : dialog === "ai-settings" ? "Ask AI" : "General"}
+        onOpenVault={action => openVault(action, true)}
         theme={theme} onTheme={setThemeTo} night={night} onNight={setNightTo}
         scanLanguages={scanLanguages} onScanLanguages={next => {
           setScanLanguages(next);
@@ -1844,6 +1861,8 @@ export default function App({ tabs, tabKey, upgradeNotes }: { tabs: DocumentTabs
           catch { flash("Page scrolling changed, but couldn't save the preference."); }
         }}
         onOpenChangelog={() => setDialog("changelog")} onClose={() => setDialog(null)} />}
+      {dialog === "vault" && active && <VaultModal initialAction={vaultStart.action} onDownload={saveBlob}
+        onClose={() => setDialog(vaultStart.returnToStorage ? "storage-settings" : null)} />}
       {/* Closing goes back to Settings, where the changelog is opened from. */}
       {dialog === "changelog" && <ChangelogDialog onClose={() => setDialog("settings")} />}
       {dialog === "upgrade" && <ChangelogDialog upgradeNotes={upgradeNotes} onClose={() => setDialog(null)} />}

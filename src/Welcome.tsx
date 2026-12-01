@@ -59,12 +59,13 @@ interface Props {
   active: boolean;
   onPick: () => void;
   onOpenUrl: () => void;
+  onOpenVault: () => void;
   onOpenRecent: (file: RecentFile) => void;
   onSample: () => void;
   loading: boolean;
 }
 
-export function Welcome({ active, onPick, onOpenUrl, onOpenRecent, onSample, loading }: Props) {
+export function Welcome({ active, onPick, onOpenUrl, onOpenVault, onOpenRecent, onSample, loading }: Props) {
   const [recent, setRecent] = useState<RecentFile[]>([]);
   const [recentError, setRecentError] = useState<string | null>(null);
   const [version, setVersion] = useState<string | null>(null);
@@ -115,6 +116,7 @@ export function Welcome({ active, onPick, onOpenUrl, onOpenRecent, onSample, loa
           <button className="link" onClick={onSample}>
             <Icon name="book" size={15} /> Try a sample document
           </button>
+          <button className="link" onClick={onOpenVault}><Icon name="vault" size={15} /> My Info / Vault</button>
         </div>
 
         {recent.length > 0 && (

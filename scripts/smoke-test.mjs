@@ -18,6 +18,7 @@ import { checkSignatureTargets } from "./smoke-signature-targets.mjs";
 import { checkOpenRouter } from "./smoke-openrouter.mjs";
 import { checkGemini } from "./smoke-gemini.mjs";
 import { checkCustomEndpoint } from "./smoke-custom-endpoint.mjs";
+import { checkVaultInReader, checkVaultPersistence } from "./smoke-vault.mjs";
 
 const root = path.resolve(import.meta.dirname, "..");
 const require = createRequire(import.meta.url);
@@ -106,11 +107,13 @@ try {
   await page.getByRole("button", { name: /Try a sample/ }).waitFor();
   assert.equal(await whatsNew.count(), 0, "reopening the same version doesn't repeat the popup");
   console.log("ok  upgrades show bundled changes once, including skipped releases");
+  await checkVaultPersistence(app, page, env.FOLIO_TEST_USER_DATA);
 
   await page.getByRole("button", { name: /Try a sample/ }).click();
   await page.locator(".textLayer span:not(.markedContent)").first().waitFor({ timeout: 30_000 });
   assert.match(await page.locator(".textLayer").first().innerText(), /A short tour of Folio/);
   console.log("ok  sample rendered with a text layer");
+  await checkVaultInReader(app, page, env.FOLIO_TEST_USER_DATA);
 
   // The list of matching pages quotes each page's first match. The words it marks are the ones searched for,
   // also when the match sits many lines down the page. (Text with ligatures is checked at the end.)

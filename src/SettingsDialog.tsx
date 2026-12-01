@@ -10,11 +10,16 @@ import { readSignatures } from "./signatures";
 import { ScanLanguagePicker } from "./ScanLanguagePicker";
 import type { ScanLanguage } from "./scanLanguage";
 import { Icon } from "./icons";
+import type { VaultAction } from "./vault/VaultModal";
+import type { VaultBridge } from "./vault/types";
+import { vaultStatusText, vaultStore } from "./vault/store";
+import { useVault, vaultError } from "./vault/useVault";
 import { clearStoredData, countStoredData, onStoredDataCleared, type StoredCategory } from "./recent";
 
 /** One place for every Folio preference. */
 interface Props {
-  initialSection?: "General" | "Ask AI";
+  onOpenVault: (action: VaultAction) => void;
+  initialSection?: "General" | "Ask AI" | "Storage";
   theme: string;
   onTheme: (theme: "light" | "dark") => void;
   night: boolean;
@@ -151,7 +156,73 @@ function StoredData() {
   </details>;
 }
 
-export function SettingsDialog({ initialSection = "General", theme, onTheme, night, onNight, wheelPaging, onWheelPaging, scanLanguages, onScanLanguages, onOpenChangelog, onClose }: Props) {
+const readVaultStatus = (store: VaultBridge) => store.status();
+
+function VaultStorage({ onOpenVault, focusOnMount }: Pick<Props, "onOpenVault"> & { focusOnMount: boolean }) {
+  const { value: status, error: statusError } = useVault(readVaultStatus);
+  const [confirm, setConfirm] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const heading = useRef<HTMLHeadingElement>(null);
+  const clearButton = useRef<HTMLButtonElement>(null);
+  const clearing = useRef(false);
+  const openButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => { if (focusOnMount) heading.current?.focus(); }, [focusOnMount]);
+
+  async function clear() {
+    if (!confirm || clearing.current) return;
+    clearing.current = true;
+    setBusy(true);
+    setError("");
+    try {
+      await vaultStore().clear(confirm);
+      setConfirm(null);
+      openButton.current?.focus();
+    } catch (cause) {
+      setError(vaultError(cause));
+      setConfirm(null);
+      openButton.current?.focus();
+    } finally {
+      clearing.current = false;
+      setBusy(false);
+    }
+  }
+
+  return <section className="settings-section" aria-labelledby="vault-storage">
+    <h3 id="vault-storage" ref={heading} tabIndex={-1}>Saved information vault</h3>
+    <p className="stored-hint">{status?.backend === "os" && status.locked
+      ? "System-encrypted vault. Open it to check access through your keyring."
+      : status ? vaultStatusText(status) : statusError || "Checking vault storage…"}</p>
+    {status?.profileCount != null && <p className="stored-hint">
+      {status.profileCount} {status.profileCount === 1 ? "profile" : "profiles"} · {status.entryCount} {status.entryCount === 1 ? "entry" : "entries"}
+    </p>}
+    <div className="vault-actions">
+      <button className="btn ghost" ref={openButton} onClick={() => onOpenVault("manage")}>Open vault</button>
+      <button className="btn ghost" onClick={() => onOpenVault("export")} disabled={!status?.exists || status.backend === "unreadable"}>Export vault</button>
+      <button className="btn ghost" onClick={() => onOpenVault("import")} disabled={status?.backend === "unreadable"}>Import vault</button>
+      <button className="btn ghost" ref={clearButton} onClick={() => { setConfirm(status!.revision); setError(""); }}
+        disabled={!status?.exists || !!confirm}>Clear saved info</button>
+    </div>
+    {confirm && <VaultClearConfirm busy={busy} onClear={() => void clear()} onCancel={() => {
+      setConfirm(null);
+      requestAnimationFrame(() => (clearButton.current?.disabled ? heading.current : clearButton.current)?.focus());
+    }} />}
+    {error && <p className="form-error" role="alert">{error}</p>}
+  </section>;
+}
+
+function VaultClearConfirm({ busy, onCancel, onClear }: { busy: boolean; onCancel: () => void; onClear: () => void }) {
+  const cancel = useRef<HTMLButtonElement>(null);
+  useEffect(() => { cancel.current?.focus(); }, []);
+  return <div className="stored-confirm" role="group" aria-labelledby="vault-clear-title">
+    <strong id="vault-clear-title">Clear all saved information?</strong>
+    <p>This permanently removes every local vault profile and entry.</p>
+    <button className="btn ghost" ref={cancel} onClick={onCancel} disabled={busy}>Cancel</button>
+    <button className="btn primary" onClick={onClear} disabled={busy}>Clear vault</button>
+  </div>;
+}
+
+export function SettingsDialog({ onOpenVault, initialSection = "General", theme, onTheme, night, onNight, wheelPaging, onWheelPaging, scanLanguages, onScanLanguages, onOpenChangelog, onClose }: Props) {
   const desktop = window.folioDesktop;
   const ai = desktop?.ai;
   const [error, setError] = useState<string | null>(null);
@@ -281,7 +352,7 @@ export function SettingsDialog({ initialSection = "General", theme, onTheme, nig
           </section>
         )}
 
-        {section === "Storage" && <><StoredData /><Section title="Recognized text">
+        {section === "Storage" && <><StoredData /><VaultStorage onOpenVault={onOpenVault} focusOnMount={initialSection === "Storage"} /><Section title="Recognized text">
           <Row label="Saved recognized text" hint={ocrCleared ? "Saved recognized text has been removed." : "Recognized text is stored on this device so you can search it later."}>
             <button className="btn ghost" onClick={async () => {
               try { await clearRecognizedText(); setOcrCleared(true); setError(null); }

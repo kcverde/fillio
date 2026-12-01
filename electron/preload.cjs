@@ -63,6 +63,20 @@ contextBridge.exposeInMainWorld("folioDesktop", {
   checkForUpdates: () => ipcRenderer.send("folio:check-update"),
   getAutoUpdateEnabled: () => ipcRenderer.invoke("folio:auto-update-setting"),
   setAutoUpdateEnabled: (enabled) => ipcRenderer.invoke("folio:set-auto-update-setting", enabled),
+  vault: {
+    status: () => ipcRenderer.invoke("folio:vault-status"),
+    load: () => ipcRenderer.invoke("folio:vault-load"),
+    save: (data, revision) => ipcRenderer.invoke("folio:vault-save", data, revision),
+    unlock: (passphrase, revision) => ipcRenderer.invoke("folio:vault-unlock", passphrase, revision),
+    export: (revision, passphrase) => ipcRenderer.invoke("folio:vault-export", revision, passphrase),
+    import: (text, revision, passphrase) => ipcRenderer.invoke("folio:vault-import", text, revision, passphrase),
+    clear: (revision) => ipcRenderer.invoke("folio:vault-clear", revision),
+    onChanged(callback) {
+      const listener = () => callback();
+      ipcRenderer.on("folio:vault-changed", listener);
+      return () => ipcRenderer.removeListener("folio:vault-changed", listener);
+    },
+  },
   ai: {
     status: () => ipcRenderer.invoke("folio:ai-status"),
     signInChatGPT: () => ipcRenderer.invoke("folio:ai-chatgpt-signin"),

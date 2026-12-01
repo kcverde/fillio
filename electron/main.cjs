@@ -1,12 +1,13 @@
 // Folio desktop shell: one window, PDFs (and Word documents, converted) opened from Explorer / "Open with",
 // files served over app://.
-const { app, BrowserWindow, Menu, protocol, net, ipcMain, dialog, shell, screen, session } = require("electron");
+const { app, BrowserWindow, Menu, protocol, net, ipcMain, dialog, shell, screen, session, safeStorage } = require("electron");
 const crypto = require("node:crypto");
 const path = require("node:path");
 const fs = require("node:fs");
 const { pathToFileURL } = require("node:url");
 const { autoUpdater } = require("electron-updater");
 const ai = require("./ai.cjs");
+const { registerVault } = require("./vault.cjs");
 const { captureWebpage } = require("./webpage.cjs");
 const { guardSession, resolveDestination } = require("./network.cjs");
 const { safePdfName } = require("./filenames.cjs");
@@ -597,6 +598,12 @@ if (!app.requestSingleInstanceLock()) {
 
     ai.register(handle, (channel, payload) => win?.webContents.send(channel, payload), { confirmLocal: (url, addresses) => confirmLocalAddress(url, addresses) });
     registerPrinting(handle, () => win);
+    const vault = registerVault(handle, { app, safeStorage, changed: () => {
+      if (win && !win.isDestroyed()) win.webContents.send("folio:vault-changed");
+    } });
+    app.on("window-all-closed", () => void vault.close());
+    // A document can cancel before-quit. Wipe once the app is actually leaving.
+    app.on("will-quit", vault.quit);
 
     handle("folio:ready", () => {
       rendererReady = true;
