@@ -1734,3 +1734,47 @@ body:has(.signature-field-picker) .signature-suggestion { display: none; }
 .image-corner.nw, .image-corner.se { cursor: nwse-resize; }
 .image-corner.ne, .image-corner.sw { cursor: nesw-resize; }
 .folio-place-actions { position: absolute; z-index: 11; left: 50%; bottom: 76px; transform: translateX(-50%); display: flex; gap: 6px; padding: 5px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); box-shadow: var(--shadow-sm); }
+
+.modal:has(.vault) {
+  width: min(660px, 100%);
+  max-height: calc(100dvh - 40px);
+}
+.vault { display: grid; gap: 12px; padding: 2px 14px 12px; }
+.vault-hint { color: var(--text-2); font-size: 13px; margin: 0; }
+.vault-hint:empty:not([role="status"]) { display: none; }
+.vault-hint[role="status"]:empty { position: absolute; }
+.vault-screen-reader { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; white-space: nowrap; }
+.vault-actions { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
+.vault-profiles { border-block: 1px solid var(--line); padding-block: 12px; }
+.vault label, .vault-value-field { display: grid; gap: 5px; font-size: 13px; min-width: 0; }
+.vault input:not([type="checkbox"]), .vault select, .vault textarea {
+  width: 100%;
+  min-width: 0;
+  padding: 7px 9px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+}
+.vault textarea { resize: vertical; }
+.vault label.vault-check { display: flex; align-items: center; }
+.vault-entries { list-style: none; margin: 0; padding: 0; }
+.vault-entries li {
+  border-top: 1px solid var(--line);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  justify-content: space-between;
+  align-items: center;
+  padding-block: 9px;
+}
+.vault-entry-value { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; min-width: 0; font-size: 13px; }
+.vault-entry-value > span { flex-basis: 100%; white-space: pre-wrap; overflow-wrap: anywhere; }
+.vault-entry-value strong { overflow-wrap: anywhere; }
+.vault-entry-value small { color: var(--text-2); }
+.vault-form { display: grid; gap: 12px; align-items: start; }
+.vault-form h3, .vault-form p, .vault .form-error { margin: 0; }
+.vault .form-error, .settings-section .form-error { color: var(--accent-text); font-size: 13px; }
+.vault-form h3 { font-size: 14px; }
+.vault-form > button { justify-self: start; }

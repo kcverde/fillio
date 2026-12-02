@@ -225,7 +225,9 @@ describe("language-aware recognized text", () => {
     expect((await getOcrPages("doc", ["deu"])).size).toBe(0);
   });
 
-  it.each(["main", "ocr"])("upgrades version 6 %s without losing notes, chats or generations", async schema => {
+  it.each([
+    { version: 6, schema: "main" }, { version: 6, schema: "ocr" }, { version: 7, schema: "merged" },
+  ])("upgrades version $version ($schema) without losing notes, chats or generations", async ({ version, schema }) => {
     vi.resetModules();
     const factory = new IDBFactory();
     vi.stubGlobal("indexedDB", factory);
@@ -233,21 +235,21 @@ describe("language-aware recognized text", () => {
     const storage = new Map<string, string>();
     vi.stubGlobal("localStorage", { getItem: (key: string) => storage.get(key) ?? null, setItem: (key: string, value: string) => storage.set(key, value) });
     await new Promise<void>((resolve, reject) => {
-      const request = factory.open("folio", 6);
+      const request = factory.open("folio", version);
       request.onupgradeneeded = () => {
         const db = request.result;
         for (const name of ["recent", "notes", "ai"]) db.createObjectStore(name, { keyPath: "id" });
         db.createObjectStore("versions", { keyPath: "id" }).createIndex("byFamily", ["family", "number"], { unique: true });
         db.createObjectStore("versionPdfs");
-        if (schema === "main") db.createObjectStore("clearGenerations");
-        else db.createObjectStore("ocr", { keyPath: "id" });
+        if (schema !== "ocr") db.createObjectStore("clearGenerations");
+        if (schema !== "main") db.createObjectStore("ocr", { keyPath: "id" });
       };
       request.onsuccess = () => {
         const db = request.result;
-        const transaction = db.transaction(schema === "main" ? ["notes", "ai", "clearGenerations"] : ["notes", "ai"], "readwrite");
+        const transaction = db.transaction(schema !== "ocr" ? ["notes", "ai", "clearGenerations"] : ["notes", "ai"], "readwrite");
         transaction.objectStore("notes").put({ id: "doc", note: "keep", marks: [], updatedAt: 1 });
         transaction.objectStore("ai").put({ id: "doc", messages: [{ role: "user", content: "keep chat" }] });
-        if (schema === "main") transaction.objectStore("clearGenerations").put(3, "notes");
+        if (schema !== "ocr") transaction.objectStore("clearGenerations").put(3, "notes");
         transaction.oncomplete = () => { db.close(); resolve(); };
         transaction.onabort = () => reject(transaction.error);
       };
@@ -256,11 +258,11 @@ describe("language-aware recognized text", () => {
     const { openFolioDatabase, getNotes, getAiHistory, saveAiHistory, saveNotes, clearStoredData } = await import("../../../recent");
     const { saveOcrPage, getOcrPages } = await import("./ocrStore");
     const db = await openFolioDatabase();
-    expect(db.version).toBe(7);
-    expect([...db.objectStoreNames]).toEqual(expect.arrayContaining(["ocr", "clearGenerations", "versions", "versionPdfs"]));
+    expect(db.version).toBe(8);
+    expect([...db.objectStoreNames]).toEqual(expect.arrayContaining(["ocr", "clearGenerations", "versions", "versionPdfs", "vault"]));
     const before = await getNotes("doc");
     expect(before.value?.note).toBe("keep");
-    expect(before.generation).toBe(schema === "main" ? 3 : 0);
+    expect(before.generation).toBe(schema !== "ocr" ? 3 : 0);
     const chat = await getAiHistory("doc");
     expect(chat.messages[0].content).toBe("keep chat");
     await clearStoredData("ai");

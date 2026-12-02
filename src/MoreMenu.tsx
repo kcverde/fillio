@@ -9,6 +9,7 @@ export type MoreItem =
 export function MoreMenu({ items, label }: { items: MoreItem[]; label?: string }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -32,6 +33,7 @@ export function MoreMenu({ items, label }: { items: MoreItem[]; label?: string }
       <button
         className={label ? "link small" : `icon-btn ${open ? "on" : ""}`}
         onClick={() => setOpen(!open)}
+        ref={trigger}
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label={label ?? "More"}
@@ -51,6 +53,7 @@ export function MoreMenu({ items, label }: { items: MoreItem[]; label?: string }
                 aria-checked={item.kind === "toggle" ? item.checked : undefined}
                 disabled={item.kind === "action" && item.disabled}
                 onClick={() => {
+                  trigger.current?.focus();
                   setOpen(false);
                   item.onSelect();
                 }}

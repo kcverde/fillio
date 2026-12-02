@@ -49,9 +49,9 @@ async function readAnswer(name, response, emit) {
 }
 
 /** Saves secrets only where the operating system protects them (never Linux's plain-text fallback). */
-async function secureStorageAvailable(safeStorage) {
+async function secureStorageAvailable(safeStorage, platform = process.platform) {
   return (await safeStorage.isAsyncEncryptionAvailable())
-    && !(process.platform === "linux" && safeStorage.getSelectedStorageBackend() === "basic_text");
+    && !(platform === "linux" && safeStorage.getSelectedStorageBackend() === "basic_text");
 }
 
 /** Runs actions one after another, so removing a key during a connection check takes effect last. */
