@@ -215,6 +215,7 @@
   "author": "kcverde",
   "desktopName": "fillio.desktop",
   "overrides": {
-    "katex": "$katex"
+    "katex": "$katex",
+    "tar": "^8.0.5"
   }
 }
