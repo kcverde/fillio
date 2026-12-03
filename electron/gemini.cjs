@@ -1,7 +1,7 @@
 // Google Gemini Developer API provider (https://generativelanguage.googleapis.com/v1beta).
 // Runs in the main process so the API key stays in OS secure storage and never reaches the page.
 const fs = require("node:fs");
-const { chatRequest } = require("./ai-prompt.cjs");
+const { chatRequest, customChatRequest } = require("./ai-prompt.cjs");
 const { secureStorageAvailable, serial } = require("./chat-completions.cjs");
 
 const API = "https://generativelanguage.googleapis.com/v1beta";
@@ -173,13 +173,18 @@ function createGemini({ net, safeStorage, file, writeAtomic }) {
         return b.id.localeCompare(a.id, undefined, { numeric: true });
       });
     },
-    ask: async ({ model, document, messages }, emit, signal) => {
+    ask: async ({ model, document, messages, customPrompt }, emit, signal) => {
       const id = normalizeModel(model);
       if (!validModel(id)) throw new Error("Choose a Gemini model in Settings.");
-      const passage = messages.at(-1)?.context;
-      if (document.truncated && !passage) throw new Error("This document exceeds Fillio’s whole-document limit. Select a passage and ask again.");
-      const { instructions, input } = chatRequest(id, passage
-        ? { ...document, text: `[Page ${passage.page}]\n${passage.text}`, truncated: true } : document, messages);
+      let instructions, input;
+      if (customPrompt) {
+        ({ instructions, input } = customChatRequest(id, customPrompt));
+      } else {
+        const passage = messages.at(-1)?.context;
+        if (document.truncated && !passage) throw new Error("This document exceeds Fillio’s whole-document limit. Select a passage and ask again.");
+        ({ instructions, input } = chatRequest(id, passage
+          ? { ...document, text: `[Page ${passage.page}]\n${passage.text}`, truncated: true } : document, messages));
+      }
       const body = JSON.stringify({
         systemInstruction: { parts: [{ text: instructions }] },
         contents: buildContents(input),

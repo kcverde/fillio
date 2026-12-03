@@ -1,5 +1,5 @@
 const fs = require("node:fs");
-const { chatRequest } = require("./ai-prompt.cjs");
+const { chatRequest, customChatRequest } = require("./ai-prompt.cjs");
 const { providerError: sharedError, readAnswer, secureStorageAvailable, serial } = require("./chat-completions.cjs");
 
 const API = "https://openrouter.ai/api/v1";
@@ -66,12 +66,17 @@ function createOpenRouter({ net, safeStorage, file, writeAtomic }) {
         .map(m => ({ id: m.id, name: typeof m.name === "string" ? m.name.slice(0, 160) : m.id,
           contextLength: Number.isSafeInteger(m.context_length) && m.context_length > 0 ? m.context_length : null }));
     },
-    ask: async ({ model, document, messages }, emit, signal) => {
+    ask: async ({ model, document, messages, customPrompt }, emit, signal) => {
       if (!validModel(model)) throw new Error("Choose an OpenRouter model in Settings.");
-      const passage = messages.at(-1)?.context;
-      if (document.truncated && !passage) throw new Error("This document exceeds Fillio’s whole-document limit. Select a passage and ask again.");
-      const { instructions, input } = chatRequest(model, passage
-        ? { ...document, text: `[Page ${passage.page}]\n${passage.text}`, truncated: true } : document, messages);
+      let instructions, input;
+      if (customPrompt) {
+        ({ instructions, input } = customChatRequest(model, customPrompt));
+      } else {
+        const passage = messages.at(-1)?.context;
+        if (document.truncated && !passage) throw new Error("This document exceeds Fillio’s whole-document limit. Select a passage and ask again.");
+        ({ instructions, input } = chatRequest(model, passage
+          ? { ...document, text: `[Page ${passage.page}]\n${passage.text}`, truncated: true } : document, messages));
+      }
       // Small-context endpoints can otherwise silently drop the middle of the document.
       const body = JSON.stringify({ model, messages: [{ role: "system", content: instructions }, ...input], stream: true,
         plugins: [{ id: "context-compression", enabled: false }] });

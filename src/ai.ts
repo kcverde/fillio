@@ -14,6 +14,10 @@ export function savedGeminiMode(): GeminiMode {
   return readSetting("folio:ai-gemini-mode") === "api" ? "api" : "agy";
 }
 
+export function savedFormStrictMode(): boolean {
+  return readSetting("folio:ai-form-strict") === "1";
+}
+
 // Storage events reach the other document tabs. The local event updates the panel beside Settings.
 export const AI_PREFERENCES = "folio:ai-preferences";
 export function subscribeAiPreferences(listener: () => void) {

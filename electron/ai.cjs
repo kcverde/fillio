@@ -13,7 +13,8 @@ const fs = require("node:fs");
 const http = require("node:http");
 const os = require("node:os");
 const path = require("node:path");
-const { chatRequest, claudePrompt } = require("./ai-prompt.cjs");
+const { chatRequest, claudePrompt, customChatRequest } = require("./ai-prompt.cjs");
+const { runFormMap } = require("./ai-form-prompt.cjs");
 const { createOpenRouter } = require("./openrouter.cjs");
 const { createGemini } = require("./gemini.cjs");
 const { createAgy } = require("./agy.cjs");
@@ -346,8 +347,8 @@ async function chatgptModels() {
     .filter((m) => typeof m.id === "string");
 }
 
-async function askChatGPT({ model, document, messages }, emit, signal) {
-  const body = JSON.stringify(chatRequest(model, document, messages));
+async function askChatGPT({ model, document, messages, customPrompt }, emit, signal) {
+  const body = JSON.stringify(customPrompt ? customChatRequest(model, customPrompt) : chatRequest(model, document, messages));
   const send = (token) => net.fetch(`${API}/responses`, {
     method: "POST", signal, body,
     headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", Accept: "text/event-stream" },
@@ -474,11 +475,13 @@ function cleanStaleClaudeFolders() {
   } catch {}
 }
 
-async function askClaude({ model, document, messages }, emit, signal) {
+async function askClaude({ model, document, messages, customPrompt }, emit, signal) {
   const exe = await findClaude();
   if (!exe) throw new Error("Claude Code isn't installed.");
   if (signal.aborted) return;
-  const prompt = claudePrompt(document, messages);
+  const prompt = customPrompt
+    ? { system: String(customPrompt.instructions ?? ""), input: String(customPrompt.input ?? "") }
+    : claudePrompt(document, messages);
   // Claude reads and answers from a private working folder with settings, MCP servers, slash commands and tools disabled.
   const cwd = makeClaudeDir();
   const cleanup = () => { try { fs.rmSync(cwd, { recursive: true, force: true }); } catch {} };
@@ -564,6 +567,24 @@ function validRequest(req) {
 
 const MAX_ACTIVE = 2;
 
+function validFormMapRequest(req) {
+  if (!req || typeof req.id !== "string" || req.id.length === 0 || req.id.length >= 100) return false;
+  if (!["chatgpt", "claude", "agy", "gemini", "openrouter", "custom"].includes(req.provider)) return false;
+  const maxModel = req.provider === "agy" || req.provider === "gemini" || req.provider === "openrouter" || req.provider === "custom" ? 256 : 99;
+  if (typeof req.model !== "string" || req.model.length > maxModel) return false;
+  if (typeof req.documentName !== "string" || req.documentName.length > 512) return false;
+  if (typeof req.recognized !== "boolean" || typeof req.strictMode !== "boolean") return false;
+  if (req.instruction !== undefined && (typeof req.instruction !== "string" || req.instruction.length > 2000)) return false;
+  if (!Array.isArray(req.fields) || req.fields.length === 0 || req.fields.length > 2000) return false;
+  if (!Array.isArray(req.vaultEntries) || req.vaultEntries.length > 1000) return false;
+  if (req.pageContext !== undefined && (!Array.isArray(req.pageContext) || req.pageContext.length > 500)) return false;
+  try {
+    return JSON.stringify(req).length < MAX_CHARS;
+  } catch {
+    return false;
+  }
+}
+
 function register(handle, send, { confirmLocal } = {}) {
   if (confirmLocal) confirmLocalAddress = confirmLocal;
   cleanStaleClaudeFolders();
@@ -648,6 +669,45 @@ function register(handle, send, { confirmLocal } = {}) {
         : { id: req.id, type: "error", message: e.message || "Something went wrong.", code: e.code ?? "", link: e.link ?? "" }))
       .finally(() => active.delete(req.id));
     return true;
+  });
+  handle("folio:ai-form-map", async (_event, req) => {
+    if (!validFormMapRequest(req) || active.has(req.id)) {
+      return { ok: false, error: "Invalid form-mapping request." };
+    }
+    if (active.size >= MAX_ACTIVE) {
+      return { ok: false, error: "Another AI request is still in progress." };
+    }
+    const controller = new AbortController();
+    active.set(req.id, controller);
+    const ask = { chatgpt: askChatGPT, claude: askClaude, agy: agy.ask, gemini: gemini.ask, openrouter: openRouter.ask, custom: customEndpoint.ask }[req.provider];
+    try {
+      return await runFormMap({
+        askProvider: ask,
+        model: req.model,
+        payload: {
+          documentName: req.documentName,
+          recognized: req.recognized,
+          strictMode: req.strictMode,
+          instruction: req.instruction,
+          fields: req.fields,
+          pageContext: req.pageContext,
+          vaultEntries: req.vaultEntries,
+        },
+        signal: controller.signal,
+      });
+    } catch (error) {
+      if (controller.signal.aborted || error?.code === "aborted") {
+        return { ok: false, cancelled: true };
+      }
+      return {
+        ok: false,
+        error: error?.message || "Form mapping failed.",
+        code: error?.code ?? "",
+        link: error?.link ?? "",
+      };
+    } finally {
+      active.delete(req.id);
+    }
   });
   handle("folio:ai-cancel", (_event, id) => { active.get(id)?.abort(); return true; });
 }

@@ -1,7 +1,7 @@
 import { clearRecognizedText } from "./recent";
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Modal } from "./Dialogs";
-import { AGY_URL, CLAUDE_CODE_URL, PROVIDERS, savedGeminiMode, savedProvider, saveAiPreference, signInChatGPT, subscribeAiPreferences, USAGE_URL, type AiProvider } from "./ai";
+import { AGY_URL, CLAUDE_CODE_URL, PROVIDERS, savedFormStrictMode, savedGeminiMode, savedProvider, saveAiPreference, signInChatGPT, subscribeAiPreferences, USAGE_URL, type AiProvider } from "./ai";
 import { OpenRouterSettings } from "./OpenRouterSettings";
 import { GeminiSettings } from "./GeminiSettings";
 import { CustomEndpointSettings } from "./CustomEndpointSettings";
@@ -251,6 +251,7 @@ export function SettingsDialog({ onOpenVault, initialSection = "General", theme,
   const [aiStatus, setAiStatus] = useState<AiStatus | null>(null);
   const [provider, setProvider] = useState(savedProvider);
   const geminiMode = useSyncExternalStore(subscribeAiPreferences, savedGeminiMode);
+  const formStrictMode = useSyncExternalStore(subscribeAiPreferences, savedFormStrictMode);
   const [signingIn, setSigningIn] = useState(false);
   useEffect(() => {
     if (section !== "Ask AI") return;
@@ -349,6 +350,16 @@ export function SettingsDialog({ onOpenVault, initialSection = "General", theme,
               onConfigured={configured => setAiStatus({ ...aiStatus, openrouter: { configured } })} /> : <p className="settings-hint">Checking connection…</p>)}
             {provider === "custom" && (aiStatus ? <CustomEndpointSettings ai={ai} status={aiStatus.custom}
               onStatus={custom => setAiStatus({ ...aiStatus, custom })} /> : <p className="settings-hint">Checking connection…</p>)}
+            <Row
+              label="Strict form-fill privacy"
+              hint="Keep all saved vault values on this device during AI form mapping. Sensitive IDs and financial entries are always redacted."
+            >
+              <Switch
+                label="Strict form-fill privacy"
+                checked={formStrictMode}
+                onChange={on => saveAiPreference("folio:ai-form-strict", on ? "1" : "0")}
+              />
+            </Row>
           </section>
         )}
 
