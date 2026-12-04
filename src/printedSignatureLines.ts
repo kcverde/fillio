@@ -72,7 +72,7 @@ export async function printedSignatureTargets(page: PDFPageProxy): Promise<Signa
   const targets: SignatureTarget[] = [];
   const used = new Set<Rule>();
   let suggestions = 0;
-  const measure = document.createElement("canvas").getContext("2d");
+  const measure = typeof document !== "undefined" ? document.createElement("canvas").getContext("2d") : null;
   for (const { item, index, label, exact } of labels) {
     const [, , , , x, y] = item.transform;
     const initials = exact?.[1].toLowerCase() === "initials";

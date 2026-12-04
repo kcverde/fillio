@@ -8,7 +8,7 @@ import { vaultStatusText } from "../vault/store";
 import type { VaultBridge, VaultData } from "../vault/types";
 import { useVault } from "../vault/useVault";
 import { hasNonEmptyValue, refreshFieldCurrentValues } from "./acroForm";
-import { applyFormFills, undoFormFill } from "./applyFill";
+import { applyFormFills, applyPrintedFormFills, undoFormFillAll, type PrintedFormMarkup } from "./applyFill";
 import { buildVaultCandidates, matchFieldsLocally, resolveCandidateValueForField, type VaultCandidate } from "./localMatch";
 import { serializeFieldValue } from "./manualCapture";
 import { clampToField } from "./transforms";
@@ -20,11 +20,17 @@ interface Props {
   pdf: PDFDocumentProxy;
   docName: string;
   fields: FormField[];
+  hasAcroFields: boolean;
+  includePrinted: boolean;
+  detectingPrinted: boolean;
+  onToggleIncludePrinted: (on: boolean) => void;
   onFieldsUpdated: (next: FormField[]) => void;
   container: HTMLElement | null;
+  markup: PrintedFormMarkup | null;
   undoSnapshot: FillUndoSnapshot | null;
   onUndoSnapshot: (snapshot: FillUndoSnapshot | null) => void;
   onAppliedFills?: (applied: Map<string, string>) => void;
+  onAppliedPrintedMarks?: (markIds: string[]) => void;
   onDirty: () => void;
   onFocusField: (field: FormField) => void;
   onSignField: (field: FormField) => void;
@@ -138,11 +144,17 @@ export function FormFillPanel({
   pdf,
   docName,
   fields,
+  hasAcroFields,
+  includePrinted,
+  detectingPrinted,
+  onToggleIncludePrinted,
   onFieldsUpdated,
   container,
+  markup,
   undoSnapshot,
   onUndoSnapshot,
   onAppliedFills,
+  onAppliedPrintedMarks,
   onDirty,
   onFocusField,
   onSignField,
@@ -167,6 +179,7 @@ export function FormFillPanel({
   const [proposals, setProposals] = useState<ProposedFill[]>([]);
   const [revealedIds, setRevealedIds] = useState<Set<string>>(() => new Set());
   const [mappingBusy, setMappingBusy] = useState<string | null>(null);
+  const [applying, setApplying] = useState(false);
   const [statusMessage, setStatusMessage] = useState("");
   const [errorMessage, setErrorMessage] = useState("");
   const activeMapId = useRef<string | null>(null);
@@ -201,6 +214,10 @@ export function FormFillPanel({
   const fillableFields = useMemo(
     () => fields.filter(f => !f.readOnly && f.kind !== "signature"),
     [fields],
+  );
+  const printedFieldCount = useMemo(
+    () => fillableFields.filter(f => f.source === "printed").length,
+    [fillableFields],
   );
   const signatureFields = useMemo(
     () => fields.filter(f => f.kind === "signature"),
@@ -408,39 +425,68 @@ export function FormFillPanel({
     void ai?.cancel(activeMapId.current);
   }
 
-  function handleApply() {
+  async function handleApply() {
+    if (applying) return;
     setErrorMessage("");
-    const { applied, snapshot } = applyFormFills(pdf, container, fields, proposals);
-    if (applied === 0) {
-      setStatusMessage("No fields selected to apply.");
-      return;
-    }
-    onDirty();
-    onUndoSnapshot(snapshot);
-    const updatedFields = refreshFieldCurrentValues(pdf, fields);
-    onFieldsUpdated(updatedFields);
-    if (onAppliedFills) {
-      const appliedIds = new Set(proposals.filter(p => p.selected).map(p => p.fieldId));
-      const appliedValues = new Map<string, string>();
-      for (const field of updatedFields) {
-        if (appliedIds.has(field.id)) {
-          appliedValues.set(field.id, serializeFieldValue(field.currentValue));
-        }
+    setApplying(true);
+    try {
+      const acroResult = applyFormFills(pdf, container, fields, proposals);
+      const printedMarkIds = markup ? await applyPrintedFormFills(markup, fields, proposals) : [];
+      const totalApplied = acroResult.applied + printedMarkIds.length;
+      if (totalApplied === 0) {
+        setStatusMessage("No fields selected to apply.");
+        return;
       }
-      onAppliedFills(appliedValues);
+      onDirty();
+      onUndoSnapshot({
+        ...acroResult.snapshot,
+        fieldCount: totalApplied,
+        printedMarkIds,
+      });
+      const updatedFields = refreshFieldCurrentValues(pdf, fields);
+      onFieldsUpdated(updatedFields);
+      if (onAppliedFills && acroResult.applied > 0) {
+        const appliedIds = new Set(proposals.filter(p => p.selected).map(p => p.fieldId));
+        const appliedValues = new Map<string, string>();
+        for (const field of updatedFields) {
+          if (field.source !== "printed" && appliedIds.has(field.id)) {
+            appliedValues.set(field.id, serializeFieldValue(field.currentValue));
+          }
+        }
+        onAppliedFills(appliedValues);
+      }
+      if (onAppliedPrintedMarks && printedMarkIds.length > 0) {
+        onAppliedPrintedMarks(printedMarkIds);
+      }
+      setStatusMessage(
+        printedMarkIds.length > 0 && acroResult.applied === 0
+          ? `Placed ${printedMarkIds.length} editable text ${printedMarkIds.length === 1 ? "box" : "boxes"}. Save a copy to keep changes.`
+          : `Applied ${totalApplied} ${totalApplied === 1 ? "field" : "fields"}. Save a copy to keep changes.`,
+      );
+    } catch (error) {
+      setErrorMessage(error instanceof Error ? error.message : "Couldn't apply form fills.");
+    } finally {
+      setApplying(false);
     }
-    setStatusMessage(`Applied ${applied} ${applied === 1 ? "field" : "fields"}. Save a copy to keep changes.`);
   }
 
-  function handleUndo() {
-    if (!undoSnapshot) return;
+  async function handleUndo() {
+    if (!undoSnapshot || applying) return;
     setErrorMessage("");
-    undoFormFill(pdf, container, undoSnapshot);
-    onDirty();
-    onUndoSnapshot(null);
-    onAppliedFills?.(new Map());
-    onFieldsUpdated(refreshFieldCurrentValues(pdf, fields));
-    setStatusMessage("Undid last auto-fill.");
+    setApplying(true);
+    try {
+      await undoFormFillAll(pdf, container, markup, undoSnapshot);
+      onDirty();
+      onUndoSnapshot(null);
+      onAppliedFills?.(new Map());
+      onAppliedPrintedMarks?.([]);
+      onFieldsUpdated(refreshFieldCurrentValues(pdf, fields));
+      setStatusMessage("Undid last auto-fill.");
+    } catch (error) {
+      setErrorMessage(error instanceof Error ? error.message : "Couldn't undo last fill.");
+    } finally {
+      setApplying(false);
+    }
   }
 
   return (
@@ -532,6 +578,25 @@ export function FormFillPanel({
               </div>
             </section>
 
+            {printedFieldCount > 0 && (
+              <div className="folio-form-printed-note" role="note">
+                <strong>Printed form fields</strong>
+                <span>Values are placed as editable text boxes on the page.</span>
+              </div>
+            )}
+
+            {hasAcroFields && (
+              <label className="folio-form-mixed-toggle">
+                <input
+                  type="checkbox"
+                  checked={includePrinted}
+                  disabled={detectingPrinted}
+                  onChange={event => onToggleIncludePrinted(event.target.checked)}
+                />
+                <span>{detectingPrinted ? "Scanning printed lines…" : "Also detect printed form fields"}</span>
+              </label>
+            )}
+
             {errorMessage && <p className="form-error" role="alert">{errorMessage}</p>}
             {statusMessage && <p className="folio-form-status" role="status">{statusMessage}</p>}
 
@@ -581,6 +646,9 @@ export function FormFillPanel({
                                 <span className="folio-badge protected">
                                   <Icon name="lock" size={11} /> Protected locally
                                 </span>
+                              )}
+                              {field.source === "printed" && (
+                                <span className="folio-badge printed">Printed</span>
                               )}
                               {hasNonEmptyValue(field) && (
                                 <span className="folio-badge existing">Has value</span>
@@ -739,13 +807,13 @@ export function FormFillPanel({
         <button
           type="button"
           className="btn primary"
-          disabled={selectedCount === 0 || !!mappingBusy}
-          onClick={handleApply}
+          disabled={selectedCount === 0 || !!mappingBusy || applying}
+          onClick={() => void handleApply()}
         >
-          Apply selected ({selectedCount})
+          {applying ? "Applying…" : `Apply selected (${selectedCount})`}
         </button>
         {undoSnapshot && (
-          <button type="button" className="btn ghost" disabled={!!mappingBusy} onClick={handleUndo}>
+          <button type="button" className="btn ghost" disabled={!!mappingBusy || applying} onClick={() => void handleUndo()}>
             <Icon name="undo" size={14} /> Undo last fill
           </button>
         )}
