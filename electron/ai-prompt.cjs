@@ -30,4 +30,14 @@ function claudePrompt(document, messages) {
   return { system: instructionsFor(document), input: JSON.stringify({ document, conversation: messages }) };
 }
 
-module.exports = { chatRequest, claudePrompt };
+function customChatRequest(model, customPrompt) {
+  return {
+    model,
+    instructions: String(customPrompt.instructions ?? ""),
+    input: [{ role: "user", content: String(customPrompt.input ?? "") }],
+    store: false,
+    stream: true,
+  };
+}
+
+module.exports = { chatRequest, claudePrompt, customChatRequest };

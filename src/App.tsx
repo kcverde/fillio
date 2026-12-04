@@ -46,6 +46,11 @@ import { VersionHistoryPanel } from "./VersionHistoryPanel";
 import { saveVersion, type PdfChange } from "./versionHistory";
 import { SettingsDialog } from "./SettingsDialog";
 import { VaultModal, type VaultAction } from "./vault/VaultModal";
+import { extractAcroFormFields, refreshFieldCurrentValues } from "./forms/acroForm";
+import { pulseFieldOnPage } from "./forms/applyFill";
+import { FormFillPanel } from "./forms/FormFillPanel";
+import { FormSuggestion } from "./forms/FormSuggestion";
+import type { FillUndoSnapshot, FormField } from "./forms/types";
 import { ChangelogDialog } from "./ChangelogDialog";
 import { PrintDialog } from "./PrintDialog";
 import type { Release } from "./releaseNotes";
@@ -311,7 +316,11 @@ export default function App({ tabs, tabKey, upgradeNotes }: { tabs: DocumentTabs
   const [imageMenu, setImageMenu] = useState<{ target: ImageTarget; x: number; y: number } | null>(null);
   const [imageView, setImageView] = useState<ImageTarget | null>(null);
   const [aiOpen, setAiOpen] = useState(false);
+  const [formOpen, setFormOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [formFields, setFormFields] = useState<FormField[]>([]);
+  const [formDismissed, setFormDismissed] = useState(false);
+  const [formUndoSnapshot, setFormUndoSnapshot] = useState<FillUndoSnapshot | null>(null);
   const [aiContext, setAiContext] = useState<AiContext | null>(null);
   const [ocr, setOcr] = useState<OcrSession | null>(null);
   const [ocrVersion, setOcrVersion] = useState(0);
@@ -970,9 +979,41 @@ export default function App({ tabs, tabKey, upgradeNotes }: { tabs: DocumentTabs
   const askAbout = (text: string, pageNumber: number) => {
     setAiContext({ text, page: pageNumber });
     setAiOpen(true);
+    setFormOpen(false);
     setHistoryOpen(false);
     document.getSelection()?.removeAllRanges();
   };
+
+  useEffect(() => {
+    setFormFields([]);
+    setFormDismissed(false);
+    setFormUndoSnapshot(null);
+    if (!doc) return;
+    let current = true;
+    void extractAcroFormFields(doc.pdf).then(extracted => {
+      if (current) setFormFields(extracted);
+    }).catch(() => {});
+    return () => { current = false; };
+  }, [doc]);
+
+  const fillableFormCount = useMemo(
+    () => formFields.filter(f => !f.readOnly && f.kind !== "signature").length,
+    [formFields],
+  );
+
+  const focusFormField = useCallback((field: FormField) => {
+    goTo(field.page);
+    if (!pulseFieldOnPage(containerRef.current, field)) {
+      window.setTimeout(() => { pulseFieldOnPage(containerRef.current, field); }, 180);
+    }
+  }, []);
+
+  const signFormField = useCallback((field: FormField) => {
+    goTo(field.page);
+    void chooseTool("select").then(ok => {
+      if (ok) setSigning({ page: field.page, field: { id: field.id, kind: "field", label: field.label, rect: field.rect } });
+    });
+  }, []);
 
   useEffect(() => setContainer(containerRef.current), []);
   // Panels and focus mode change the space the page has: re-fit "auto"/"fit" zoom once they finish sliding.
@@ -989,7 +1030,7 @@ export default function App({ tabs, tabKey, upgradeNotes }: { tabs: DocumentTabs
     };
     let timer = window.setTimeout(refit, 280);
     return () => window.clearTimeout(timer);
-  }, [aiOpen, sidebar, sidebarTab, focus]);
+  }, [aiOpen, formOpen, historyOpen, sidebar, sidebarTab, focus]);
   useEffect(() => {
     const stage = container?.parentElement;
     if (!stage) return;
@@ -1558,7 +1599,13 @@ export default function App({ tabs, tabKey, upgradeNotes }: { tabs: DocumentTabs
         <div className="topbar-right">
           {doc && (
             <>
-              <IconButton icon="sparkle" label="Ask AI" active={aiOpen} onClick={() => { setHistoryOpen(false); setAiOpen(!aiOpen); }} />
+              <IconButton icon="form" label="Fill Form" active={formOpen} onClick={() => {
+                setAiOpen(false);
+                setHistoryOpen(false);
+                if (!formOpen && doc) setFormFields(prev => refreshFieldCurrentValues(doc.pdf, prev));
+                setFormOpen(!formOpen);
+              }} />
+              <IconButton icon="sparkle" label="Ask AI" active={aiOpen} onClick={() => { setFormOpen(false); setHistoryOpen(false); setAiOpen(!aiOpen); }} />
               <IconButton icon="search" label={keys("Search (Ctrl+F)")} active={searchOpen} onClick={() => (searchOpen ? closeSearch() : setSearchOpen(true))} />
             </>
           )}
@@ -1574,7 +1621,8 @@ export default function App({ tabs, tabKey, upgradeNotes }: { tabs: DocumentTabs
                     { kind: "action", icon: "close", label: "Close document", shortcut: keys("Ctrl W"), onSelect: () => void tabs.close(tabKey) },
                     { kind: "divider" },
                     { kind: "action", icon: "download", label: "Save a copy", shortcut: keys("Ctrl S"), onSelect: download },
-                    { kind: "action", icon: "history", label: "Version history", onSelect: () => { setAiOpen(false); setHistoryOpen(true); } },
+                    { kind: "action", icon: "form", label: "Fill Form", onSelect: () => { setAiOpen(false); setHistoryOpen(false); setFormOpen(true); } },
+                    { kind: "action", icon: "history", label: "Version history", onSelect: () => { setAiOpen(false); setFormOpen(false); setHistoryOpen(true); } },
                     { kind: "action", icon: "print", label: "Print", shortcut: keys("Ctrl P"), onSelect: print },
                     { kind: "action", icon: "info", label: "Document info", onSelect: () => setDialog("info") },
                     { kind: "action", icon: "search", label: "Recognize text", onSelect: () => pageOcrRef.current?.retry() },
@@ -1802,6 +1850,24 @@ export default function App({ tabs, tabKey, upgradeNotes }: { tabs: DocumentTabs
           onOpen={(v, blob) => tabs.open([{ kind: "blob", name: v.name, blob }])}
           onDownload={(v, blob) => saveBlob(blob, v.name.replace(/\.pdf$/i, "") + ` (v${v.number}).pdf`)}
           onClose={() => setHistoryOpen(false)} />}
+        {doc && formOpen && !focus && (
+          <FormFillPanel
+            key={doc.pdf.loadingTask.docId}
+            pdf={doc.pdf}
+            docName={doc.name}
+            fields={formFields}
+            onFieldsUpdated={setFormFields}
+            container={container}
+            undoSnapshot={formUndoSnapshot}
+            onUndoSnapshot={setFormUndoSnapshot}
+            onDirty={markDirty}
+            onFocusField={focusFormField}
+            onSignField={signFormField}
+            onOpenVault={() => openVault()}
+            onOpenAiSettings={() => setDialog("ai-settings")}
+            onClose={() => setFormOpen(false)}
+          />
+        )}
         {doc && aiOpen && !focus && (
           <AiPanel
             key={`${doc.sourceId ?? doc.id}:${doc.password ? 0 : chatGeneration}`}
@@ -1879,6 +1945,15 @@ export default function App({ tabs, tabKey, upgradeNotes }: { tabs: DocumentTabs
         ((signatureTargets.length === 1 && signatureTargets[0].kind === "field") || signatureTargets.some(target => target.kind === "label")) &&
         <SignatureSuggestion key={doc.id + ":" + page + ":" + signatureTargets.length} targets={signatureTargets} page={page} placing={!!pendingStamp} onSign={(image, rect) => addSignature(page, image, rect)}
           onReview={startSigning} onDismiss={dismissSignatureSuggestion} />}
+      {active && doc && !contentEditing && !focus && !signing && !dialog && !formOpen && !formDismissed && fillableFormCount > 0 &&
+        !(signatureTargets.length > 0 && !dismissedSignaturePages.includes(page) &&
+          ((signatureTargets.length === 1 && signatureTargets[0].kind === "field") || signatureTargets.some(target => target.kind === "label"))) && (
+          <FormSuggestion
+            fieldCount={fillableFormCount}
+            onAutoFill={() => { setAiOpen(false); setHistoryOpen(false); setFormOpen(true); }}
+            onDismiss={() => setFormDismissed(true)}
+          />
+        )}
 
       {updateVersion && (
         <div className="update-card" role="status">

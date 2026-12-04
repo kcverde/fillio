@@ -74,6 +74,71 @@ interface AiEvent {
   link?: string;
 }
 
+interface AiFormMapField {
+  id: string;
+  fieldName: string;
+  kind: "text" | "checkbox" | "radio" | "choice" | "signature";
+  page: number;
+  label: string;
+  alternativeText: string;
+  nearbyText: string;
+  sectionHeading: string;
+  readOnly: boolean;
+  required: boolean;
+  maxLen?: number;
+  multiLine?: boolean;
+  comb?: boolean;
+  exportValue?: string;
+  options?: { exportValue: string; displayValue: string }[];
+  multiSelect?: boolean;
+  radioOptions?: { buttonValue: string; label: string }[];
+}
+
+interface AiFormMapVaultEntry {
+  id: string;
+  profile: string;
+  category: string;
+  key: string;
+  label: string;
+  aliases: string[];
+  sensitive: boolean;
+  redacted?: boolean;
+  value?: string;
+}
+
+interface AiFormMapRequest {
+  id: string;
+  provider: "chatgpt" | "claude" | "agy" | "gemini" | "openrouter" | "custom";
+  model: string;
+  documentName: string;
+  recognized: boolean;
+  strictMode: boolean;
+  instruction?: string;
+  fields: AiFormMapField[];
+  pageContext?: { page: number; text: string }[];
+  vaultEntries: AiFormMapVaultEntry[];
+}
+
+interface AiFormMappingItem {
+  fieldId: string;
+  vaultEntryId: string | null;
+  value: string | boolean | string[] | null;
+  transform?: string;
+  confidence: "high" | "medium" | "low";
+  reason?: string;
+}
+
+interface AiFormMapResult {
+  ok: boolean;
+  mappings?: AiFormMappingItem[];
+  chunksProcessed?: number;
+  repairedChunks?: number;
+  cancelled?: boolean;
+  error?: string;
+  code?: string;
+  link?: string;
+}
+
 interface FolioAi {
   status(): Promise<AiStatus>;
   signInChatGPT(): Promise<{ ok: boolean; status?: AiStatus["chatgpt"]; error?: string }>;
@@ -90,6 +155,7 @@ interface FolioAi {
   customModels(): Promise<{ ok: boolean; models?: OpenRouterModel[]; error?: string }>;
   ask(request: { id: string; provider: "chatgpt" | "claude" | "agy" | "gemini" | "openrouter" | "custom"; model: string; document: { name: string; text: string; truncated: boolean; recognized: boolean };
     messages: AiMessage[] }): Promise<boolean>;
+  mapForm(request: AiFormMapRequest): Promise<AiFormMapResult>;
   cancel(id: string): Promise<boolean>;
   onEvent(callback: (event: AiEvent) => void): () => void;
 }

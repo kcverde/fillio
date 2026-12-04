@@ -130,12 +130,14 @@ function createAgy({
     return value;
   }
 
-  async function ask({ model = "", document, messages }, emit, signal) {
+  async function ask({ model = "", document, messages, customPrompt }, emit, signal) {
     const exe = locate();
     if (!exe) throw new Error("Antigravity CLI isn't installed.");
     if (!validAgyModel(model)) throw new Error("Choose a valid Antigravity model.");
     if (signal.aborted) return;
-    const prompt = claudePrompt(document, messages);
+    const prompt = customPrompt
+      ? { system: String(customPrompt.instructions ?? ""), input: String(customPrompt.input ?? "") }
+      : claudePrompt(document, messages);
     const cwd = makeAgyDir();
     const cleanup = () => { try { fs.rmSync(cwd, { recursive: true, force: true }); } catch {} };
     try {

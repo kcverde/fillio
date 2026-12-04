@@ -18,6 +18,7 @@ import { checkSignatureTargets } from "./smoke-signature-targets.mjs";
 import { checkOpenRouter } from "./smoke-openrouter.mjs";
 import { checkGemini } from "./smoke-gemini.mjs";
 import { checkCustomEndpoint } from "./smoke-custom-endpoint.mjs";
+import { checkFormFill } from "./smoke-form-fill.mjs";
 import { checkVaultInReader, checkVaultPersistence } from "./smoke-vault.mjs";
 
 const root = path.resolve(import.meta.dirname, "..");
@@ -144,6 +145,7 @@ try {
   await checkOpenRouter(app, page);
   await checkGemini(app, page);
   await checkCustomEndpoint(app, page);
+  await checkFormFill(app, page, env.FOLIO_TEST_USER_DATA);
 
   const toolbar = page.getByRole("toolbar", { name: "Tools" });
   for (const name of ["Select", "Highlight", "Draw", "Text", "Sign", "Edit mode"]) await toolbar.getByRole("button", { name, exact: true }).waitFor();

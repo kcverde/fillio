@@ -7,7 +7,7 @@
 // plain http address never reaches a public one (ai.cjs passes a fetch that runs through network.cjs's
 // guarded session).
 const fs = require("node:fs");
-const { chatRequest } = require("./ai-prompt.cjs");
+const { chatRequest, customChatRequest } = require("./ai-prompt.cjs");
 const { providerError, readAnswer, secureStorageAvailable, serial } = require("./chat-completions.cjs");
 
 const CONFIG_FILE = "custom-endpoint.json";
@@ -137,13 +137,18 @@ function createCustomEndpoint({ fetch, resolve, confirmLocal, safeStorage, file,
       fs.rmSync(file(LEGACY_KEY_FILE), { force: true });
     }),
     models: async () => listModels(await connection()),
-    ask: async ({ model, document, messages }, emit, signal) => {
+    ask: async ({ model, document, messages, customPrompt }, emit, signal) => {
       if (!validModel(model)) throw new Error("Choose a model for your custom endpoint in Settings.");
       const endpoint = await connection();
-      const passage = messages.at(-1)?.context;
-      if (document.truncated && !passage) throw new Error("This document exceeds Fillio’s whole-document limit. Select a passage and ask again.");
-      const { instructions, input } = chatRequest(model, passage
-        ? { ...document, text: `[Page ${passage.page}]\n${passage.text}`, truncated: true } : document, messages);
+      let instructions, input;
+      if (customPrompt) {
+        ({ instructions, input } = customChatRequest(model, customPrompt));
+      } else {
+        const passage = messages.at(-1)?.context;
+        if (document.truncated && !passage) throw new Error("This document exceeds Fillio’s whole-document limit. Select a passage and ask again.");
+        ({ instructions, input } = chatRequest(model, passage
+          ? { ...document, text: `[Page ${passage.page}]\n${passage.text}`, truncated: true } : document, messages));
+      }
       const body = JSON.stringify({ model, messages: [{ role: "system", content: instructions }, ...input], stream: true });
       const name = nameOf(endpoint.baseUrl), timer = AbortSignal.timeout(5 * 60_000);
       try {
