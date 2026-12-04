@@ -51,6 +51,7 @@ import type { VaultSnapshot } from "./vault/types";
 import { extractAcroFormFields, findSpatialLabelForRect, refreshFieldCurrentValues } from "./forms/acroForm";
 import { pulseFieldOnPage } from "./forms/applyFill";
 import { CaptureBar } from "./forms/CaptureBar";
+import { extractPrintedFormFields } from "./forms/flatForm";
 import { FormFillPanel } from "./forms/FormFillPanel";
 import { FormSuggestion } from "./forms/FormSuggestion";
 import {
@@ -327,7 +328,18 @@ export default function App({ tabs, tabKey, upgradeNotes }: { tabs: DocumentTabs
   const [aiOpen, setAiOpen] = useState(false);
   const [formOpen, setFormOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
-  const [formFields, setFormFields] = useState<FormField[]>([]);
+  const [acroFormFields, setAcroFormFields] = useState<FormField[]>([]);
+  const [printedFormFields, setPrintedFormFields] = useState<FormField[]>([]);
+  const [includePrintedFields, setIncludePrintedFields] = useState(false);
+  const [detectingPrinted, setDetectingPrinted] = useState(false);
+  const hasAcroFillable = useMemo(
+    () => acroFormFields.some(f => !f.readOnly && f.kind !== "signature"),
+    [acroFormFields],
+  );
+  const formFields = useMemo(
+    () => (!hasAcroFillable || includePrintedFields ? [...acroFormFields, ...printedFormFields] : acroFormFields),
+    [acroFormFields, printedFormFields, hasAcroFillable, includePrintedFields],
+  );
   const formFieldsRef = useRef<FormField[]>([]);
   formFieldsRef.current = formFields;
   const [formDismissed, setFormDismissed] = useState(false);
@@ -336,6 +348,7 @@ export default function App({ tabs, tabKey, upgradeNotes }: { tabs: DocumentTabs
   const [captureBaseline, setCaptureBaseline] = useState<CaptureBaseline>(() => createCaptureBaseline([]));
   const [captureBaselineReady, setCaptureBaselineReady] = useState(false);
   const [appliedByFillio, setAppliedByFillio] = useState<Map<string, string>>(() => new Map());
+  const [appliedPrintedMarkIds, setAppliedPrintedMarkIds] = useState<Set<string>>(() => new Set());
   const [acroObservations, setAcroObservations] = useState<Map<string, CapturedObservation>>(() => new Map());
   const [freeTextObservations, setFreeTextObservations] = useState<Map<string, CapturedObservation>>(() => new Map());
   const [dismissedCaptureIds, setDismissedCaptureIds] = useState<Set<string>>(() => new Set());
@@ -1007,12 +1020,16 @@ export default function App({ tabs, tabKey, upgradeNotes }: { tabs: DocumentTabs
   };
 
   useEffect(() => {
-    setFormFields([]);
+    setAcroFormFields([]);
+    setPrintedFormFields([]);
+    setIncludePrintedFields(false);
+    setDetectingPrinted(false);
     setFormDismissed(false);
     setFormUndoSnapshot(null);
     setCaptureBaseline(createCaptureBaseline([]));
     setCaptureBaselineReady(false);
     setAppliedByFillio(new Map());
+    setAppliedPrintedMarkIds(new Set());
     setAcroObservations(new Map());
     setFreeTextObservations(new Map());
     setDismissedCaptureIds(new Set());
@@ -1020,23 +1037,53 @@ export default function App({ tabs, tabKey, upgradeNotes }: { tabs: DocumentTabs
     freeTextLabelCache.current.clear();
     if (!doc) return;
     let current = true;
-    void Promise.all([extractAcroFormFields(doc.pdf), doc.markupReady.catch(() => {})]).then(([extracted]) => {
+    void Promise.all([extractAcroFormFields(doc.pdf), doc.markupReady.catch(() => {})]).then(async ([extracted]) => {
       if (!current) return;
-      setFormFields(extracted);
+      setAcroFormFields(extracted);
       const initialFreeText = (markupRef.current?.state.marks ?? [])
         .filter(m => m.type === "freetext")
         .map(m => m.id);
       setCaptureBaseline(createCaptureBaseline(extracted, initialFreeText));
       setCaptureBaselineReady(true);
+
+      // Automatically detect flat printed form fields when a PDF has no interactive AcroForm fields.
+      const hasInteractive = extracted.some(f => !f.readOnly && f.kind !== "signature");
+      if (!hasInteractive) {
+        setDetectingPrinted(true);
+        try {
+          const printed = await extractPrintedFormFields(doc.pdf, extracted);
+          if (current) setPrintedFormFields(printed);
+        } finally {
+          if (current) setDetectingPrinted(false);
+        }
+      }
     }).catch(() => {});
     return () => { current = false; };
   }, [doc]);
+
+  // Re-scan printed form fields when user enables mixed-form detection or after offline OCR finishes on a scan.
+  useEffect(() => {
+    if (!doc || !captureBaselineReady) return;
+    const shouldScan = includePrintedFields || (!hasAcroFillable && ocrPhase === "done" && (ocr?.version ?? 0) > 0);
+    if (!shouldScan) return;
+    let current = true;
+    setDetectingPrinted(true);
+    void extractPrintedFormFields(doc.pdf, acroFormFields).then(printed => {
+      if (current) setPrintedFormFields(printed);
+    }).catch(() => {}).finally(() => {
+      if (current) setDetectingPrinted(false);
+    });
+    return () => { current = false; };
+  }, [doc, captureBaselineReady, includePrintedFields, hasAcroFillable, ocrPhase, ocr, acroFormFields]);
 
   // Capture newly committed FreeText annotations placed near printed flat-form labels.
   useEffect(() => {
     if (!doc || !captureBaselineReady) return;
     const newFreeTexts = markup.marks.filter(
-      m => m.type === "freetext" && !captureBaseline.freeTextIds.has(m.id) && m.text.trim().length > 0,
+      m => m.type === "freetext"
+        && !captureBaseline.freeTextIds.has(m.id)
+        && !appliedPrintedMarkIds.has(m.id)
+        && m.text.trim().length > 0,
     );
     if (!newFreeTexts.length) {
       setFreeTextObservations(prev => (prev.size ? new Map() : prev));
@@ -1075,7 +1122,7 @@ export default function App({ tabs, tabKey, upgradeNotes }: { tabs: DocumentTabs
       if (current) setFreeTextObservations(next);
     })();
     return () => { current = false; };
-  }, [doc, captureBaselineReady, captureBaseline, markup.marks]);
+  }, [doc, captureBaselineReady, captureBaseline, appliedPrintedMarkIds, markup.marks]);
 
   const recordFormControlEdit = useCallback((target: EventTarget | null): boolean => {
     if (!(target instanceof HTMLElement)) return false;
@@ -1779,7 +1826,7 @@ export default function App({ tabs, tabKey, upgradeNotes }: { tabs: DocumentTabs
               <IconButton icon="form" label="Fill Form" active={formOpen} onClick={() => {
                 setAiOpen(false);
                 setHistoryOpen(false);
-                if (!formOpen && doc) setFormFields(prev => refreshFieldCurrentValues(doc.pdf, prev));
+                if (!formOpen && doc) setAcroFormFields(prev => refreshFieldCurrentValues(doc.pdf, prev));
                 setFormOpen(!formOpen);
               }} />
               <IconButton icon="sparkle" label="Ask AI" active={aiOpen} onClick={() => { setFormOpen(false); setHistoryOpen(false); setAiOpen(!aiOpen); }} />
@@ -2035,8 +2082,16 @@ export default function App({ tabs, tabKey, upgradeNotes }: { tabs: DocumentTabs
             pdf={doc.pdf}
             docName={doc.name}
             fields={formFields}
-            onFieldsUpdated={setFormFields}
+            hasAcroFields={hasAcroFillable}
+            includePrinted={includePrintedFields}
+            detectingPrinted={detectingPrinted}
+            onToggleIncludePrinted={setIncludePrintedFields}
+            onFieldsUpdated={next => {
+              setAcroFormFields(next.filter(f => f.source !== "printed"));
+              setPrintedFormFields(next.filter(f => f.source === "printed"));
+            }}
             container={container}
+            markup={markupRef.current}
             undoSnapshot={formUndoSnapshot}
             onUndoSnapshot={setFormUndoSnapshot}
             onAppliedFills={applied => {
@@ -2049,6 +2104,14 @@ export default function App({ tabs, tabKey, upgradeNotes }: { tabs: DocumentTabs
                   return next;
                 });
               }
+            }}
+            onAppliedPrintedMarks={markIds => {
+              setAppliedPrintedMarkIds(prev => {
+                if (!markIds.length) return new Set();
+                const next = new Set(prev);
+                for (const id of markIds) next.add(id);
+                return next;
+              });
             }}
             onDirty={markDirty}
             onFocusField={focusFormField}
@@ -2140,6 +2203,7 @@ export default function App({ tabs, tabKey, upgradeNotes }: { tabs: DocumentTabs
           ((signatureTargets.length === 1 && signatureTargets[0].kind === "field") || signatureTargets.some(target => target.kind === "label"))) && (
           <FormSuggestion
             fieldCount={fillableFormCount}
+            printed={!hasAcroFillable && printedFormFields.length > 0}
             onAutoFill={() => { setAiOpen(false); setHistoryOpen(false); setFormOpen(true); }}
             onDismiss={() => setFormDismissed(true)}
           />

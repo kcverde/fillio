@@ -1,3 +1,4 @@
+import type { FormFreeTextItem } from "../markup";
 import type { PDFDocumentProxy } from "../pdf";
 import { clampToField } from "./transforms";
 import type { FillSnapshotEntry, FillUndoSnapshot, FormField, ProposedFill } from "./types";
@@ -105,7 +106,7 @@ export function applyFormFills(
   for (const fill of fills) {
     if (!fill.selected) continue;
     const field = fieldById.get(fill.fieldId);
-    if (!field) continue;
+    if (!field || field.source === "printed") continue;
     const validated = validateValueForField(field, fill.value);
     if (!validated.valid) continue;
 
@@ -193,6 +194,77 @@ export function undoFormFill(
       storage.remove(entry.widgetId);
       syncRenderedWidget(container, entry.widgetId, entry.domKind, entry.initialPdfValue);
     }
+  }
+}
+
+export interface PrintedFormMarkup {
+  addFormFreeTextBatch(items: FormFreeTextItem[]): Promise<string[]>;
+  removeBatch(markIds: string[]): Promise<void>;
+}
+
+/** Converts selected printed/flat-form fills into positioned FreeText items (auto-sized text or centered checkmarks). */
+export function buildPrintedFreeTextItems(fields: FormField[], fills: ProposedFill[]): FormFreeTextItem[] {
+  const fieldById = new Map(fields.map(f => [f.id, f]));
+  const items: FormFreeTextItem[] = [];
+
+  for (const fill of fills) {
+    if (!fill.selected) continue;
+    const field = fieldById.get(fill.fieldId);
+    if (!field || field.source !== "printed" || field.readOnly || field.kind === "signature") continue;
+    const [x1, y1, x2, y2] = field.rect;
+    const width = Math.max(8, x2 - x1);
+    const height = Math.max(8, y2 - y1);
+
+    if (field.kind === "checkbox") {
+      if (!fill.value) continue;
+      const fontSize = Math.max(8, Math.min(13, Math.round(Math.min(width, height) * 0.85)));
+      const insetX = Math.max(0, (width - fontSize * 0.7) / 2);
+      const insetY = Math.max(0, (height - fontSize) / 2);
+      items.push({
+        page: Math.max(0, field.page - 1),
+        rect: [x1 + insetX, y1 + insetY, Math.max(x2, x1 + insetX + fontSize), Math.max(y2, y1 + insetY + fontSize)],
+        value: "✓",
+        fontSize,
+      });
+      continue;
+    }
+
+    const raw = Array.isArray(fill.value) ? fill.value.join(", ") : String(fill.value ?? "");
+    const value = clampToField(raw.trim(), field);
+    if (!value) continue;
+    const fontSize = Math.max(8, Math.min(13, Math.round(height * 0.62)));
+    items.push({
+      page: Math.max(0, field.page - 1),
+      rect: [x1, y1, x2, Math.max(y2, y1 + fontSize + 4)],
+      value,
+      fontSize,
+    });
+  }
+
+  return items;
+}
+
+export async function applyPrintedFormFills(
+  markup: PrintedFormMarkup,
+  fields: FormField[],
+  fills: ProposedFill[],
+): Promise<string[]> {
+  const items = buildPrintedFreeTextItems(fields, fills);
+  if (!items.length) return [];
+  return markup.addFormFreeTextBatch(items);
+}
+
+export async function undoFormFillAll(
+  pdf: PDFDocumentProxy,
+  container: HTMLElement | null,
+  markup: PrintedFormMarkup | null,
+  snapshot: FillUndoSnapshot,
+): Promise<void> {
+  if (snapshot.entries.length) {
+    undoFormFill(pdf, container, snapshot);
+  }
+  if (markup && snapshot.printedMarkIds?.length) {
+    await markup.removeBatch(snapshot.printedMarkIds);
   }
 }
 

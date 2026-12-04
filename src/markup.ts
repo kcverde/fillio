@@ -57,6 +57,15 @@ const toHex = (color: unknown) =>
 
 const newId = () => crypto.randomUUID();
 
+export interface FormFreeTextItem {
+  /** 0-based page index. */
+  page: number;
+  /** PDF user-space [x1, y1, x2, y2]. */
+  rect: number[];
+  value: string;
+  fontSize?: number;
+}
+
 export interface MarkupState {
   marks: Mark[];
   note: string;
@@ -308,6 +317,114 @@ export class MarkupController {
     editor.__folioShape = shape;
     layer.add(editor);
     this.sync();
+  }
+
+  /**
+   * Places a batch of editable FreeText annotations for flat/printed form filling.
+   * Uses live PDF.js editors on rendered pages and queues pending marks for unrendered pages,
+   * flushing immediately so reload and Save a copy persist every filled value.
+   */
+  async addFormFreeTextBatch(items: FormFreeTextItem[]): Promise<string[]> {
+    if (!this.#docId || !items.length) return [];
+    const generation = this.#generation;
+    const createdIds: string[] = [];
+
+    for (const item of items) {
+      const value = item.value.trim();
+      if (!value || !Array.isArray(item.rect) || item.rect.length < 4) continue;
+      const height = Math.max(8, Math.abs(item.rect[3] - item.rect[1]));
+      const fontSize = item.fontSize ?? Math.max(8, Math.min(13, Math.round(height * 0.68)));
+      const rect = item.rect.slice(0, 4);
+      const payload: Record<string, unknown> = {
+        annotationType: AnnotationEditorType.FREETEXT,
+        color: [24, 32, 48],
+        fontSize,
+        value,
+        pageIndex: item.page,
+        rect,
+        rotation: 0,
+        deleted: false,
+        annotationElementId: null,
+        isCopy: true,
+      };
+      const markId = newId();
+      const layer = this.#ui?.getLayer(item.page);
+      let placedLive = false;
+
+      if (layer) {
+        const editor = await layer.deserialize(payload).catch(() => null);
+        if (generation !== this.#generation) return createdIds;
+        if (editor) {
+          editor.__folioMark = markId;
+          editor.__folioGeneration = this.#storageGeneration;
+          editor.isClone = true;
+          layer.add(editor);
+          if (editor.isEmpty()) {
+            editor.remove();
+          } else {
+            this.#moveTo(editor, rect);
+            layer.div.hidden = false;
+            let serialized: Record<string, unknown> | null = null;
+            try { serialized = editor.serialize(false); } catch { serialized = null; }
+            const storedData = serialized ? { ...serialized, id: undefined, popupRef: undefined } : { ...payload, isCopy: undefined };
+            this.#known.set(markId, {
+              id: markId,
+              type: "freetext",
+              page: item.page,
+              text: value,
+              note: "",
+              color: toHex(payload.color),
+              createdAt: Date.now(),
+              data: storedData,
+            });
+            createdIds.push(markId);
+            placedLive = true;
+          }
+        }
+      }
+
+      if (!placedLive) {
+        const mark: Mark = {
+          id: markId,
+          type: "freetext",
+          page: item.page,
+          text: value,
+          note: "",
+          color: toHex(payload.color),
+          createdAt: Date.now(),
+          data: { ...payload, isCopy: undefined },
+        };
+        this.#known.set(markId, mark);
+        const pending = this.#pending.get(item.page) ?? [];
+        pending.push(mark);
+        this.#pending.set(item.page, pending);
+        createdIds.push(markId);
+      }
+    }
+
+    if (createdIds.length && generation === this.#generation) {
+      this.clearEditorSelection();
+      this.#emit();
+      await this.flush();
+    }
+    return createdIds;
+  }
+
+  /** Removes a batch of marks (both rendered editors and unrendered pending marks) atomically. */
+  async removeBatch(markIds: string[]): Promise<void> {
+    if (!markIds.length) return;
+    const ids = new Set(markIds);
+    for (const editor of this.#liveEditors()) {
+      if (editor.__folioMark && ids.has(editor.__folioMark)) editor.remove();
+    }
+    for (const [page, marks] of this.#pending) {
+      const rest = marks.filter(m => !ids.has(m.id));
+      if (rest.length) this.#pending.set(page, rest);
+      else this.#pending.delete(page);
+    }
+    for (const id of ids) this.#known.delete(id);
+    this.#emit();
+    await this.flush();
   }
 
   scheduleSync() {

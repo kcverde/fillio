@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import http from "node:http";
 import path from "node:path";
-import { PDFDocument, StandardFonts } from "pdf-lib";
+import { PDFDocument, PDFHexString, PDFName, PDFString, rgb, StandardFonts } from "pdf-lib";
 
 const SECRET_TAX_ID = "987-65-4321";
 
@@ -48,6 +48,31 @@ async function buildFollowupFormPdf() {
   page.drawText("Direct Callback Line:", { x: 48, y: 690, size: 11, font });
   const phone = form.createTextField("f2_opaque_callback");
   phone.addToPage(page, { x: 170, y: 684, width: 220, height: 22 });
+
+  return Buffer.from(await doc.save()).toString("base64");
+}
+
+async function buildFlatPrintedFormPdf() {
+  const doc = await PDFDocument.create();
+  const font = await doc.embedFont(StandardFonts.Helvetica);
+  const page = doc.addPage([612, 792]);
+
+  page.drawText("FLAT PRINTED APPLICATION", { x: 48, y: 740, size: 16, font });
+
+  // Drawn rule for Full Name
+  page.drawText("Full Name:", { x: 48, y: 690, size: 11, font });
+  page.drawLine({ start: { x: 116, y: 689 }, end: { x: 340, y: 689 }, thickness: 1, color: rgb(0, 0, 0) });
+
+  // Inline underscore run for Email
+  page.drawText("Email: _______________________", { x: 48, y: 646, size: 11, font });
+
+  // Labeled box for City
+  page.drawRectangle({ x: 48, y: 565, width: 200, height: 42, borderWidth: 1, borderColor: rgb(0, 0, 0) });
+  page.drawText("City", { x: 54, y: 595, size: 8, font });
+
+  // Signature line — should NOT be claimed as a printed form field
+  page.drawText("Applicant Signature:", { x: 48, y: 500, size: 11, font });
+  page.drawLine({ start: { x: 165, y: 499 }, end: { x: 350, y: 499 }, thickness: 1, color: rgb(0, 0, 0) });
 
   return Buffer.from(await doc.save()).toString("base64");
 }
@@ -125,6 +150,8 @@ export async function checkFormFill(app, page, userData) {
         entries: [
           { id: "e-first", profileId, category: "identity", key: "first_name", label: "First name", value: "Ada", aliases: [], sensitive: false, source: "manual", updatedAt: now },
           { id: "e-last", profileId, category: "identity", key: "last_name", label: "Last name", value: "Lovelace", aliases: [], sensitive: false, source: "manual", updatedAt: now },
+          { id: "e-email", profileId, category: "contact", key: "email", label: "Email", value: "ada@example.test", aliases: [], sensitive: false, source: "manual", updatedAt: now },
+          { id: "e-city", profileId, category: "address", key: "city", label: "City", value: "London", aliases: [], sensitive: false, source: "manual", updatedAt: now },
           { id: "e-state", profileId, category: "address", key: "state", label: "State", value: "California", aliases: [], sensitive: false, source: "manual", updatedAt: now },
           { id: "e-tax", profileId, category: "ids", key: "tax_id", label: "Tax ID", value: secretTaxId, aliases: [], sensitive: true, source: "manual", updatedAt: now },
         ],
@@ -244,7 +271,84 @@ export async function checkFormFill(app, page, userData) {
     // Dismiss unsaved-changes confirmation if closing the manually edited Intake Form asks.
     const discard = page.getByRole("dialog").getByRole("button", { name: /Discard|Close without saving/i });
     if (await discard.count()) await discard.click();
-    console.log("ok  form fill & manual capture: banner, offline match, redacted AI map, apply, save, undo, manual capture to vault, and learned-alias auto-fill");
+
+    // Phase 4: Flat / non-interactive printed PDF form detection, FreeText placement, Save export, reload persistence, and Undo.
+    const flatBase64 = await buildFlatPrintedFormPdf();
+    await app.evaluate(({ webContents }, bytes) => {
+      const target = webContents.getAllWebContents().find(c => c.getURL().startsWith("app://folio/"));
+      target.send("folio:open-file", { name: "Flat Application.pdf", data: Buffer.from(bytes, "base64") });
+    }, flatBase64);
+    await page.window.waitForFunction(() => document.title.startsWith("Flat Application.pdf"));
+    await page.locator(".textLayer span:not(.markedContent)").first().waitFor({ timeout: 20_000 });
+
+    // Open Fill Form from the topbar (SignatureSuggestion may be visible on the page due to the signature line).
+    await page.getByRole("button", { name: "Fill Form", exact: true }).click();
+    const flatPanel = page.getByRole("complementary", { name: "Fill Form" });
+    await flatPanel.getByText("Printed form fields").waitFor();
+    await flatPanel.getByLabel("Value for Full Name").waitFor();
+    assert.equal(await flatPanel.getByLabel("Value for Full Name").inputValue(), "Ada Lovelace");
+    assert.equal(await flatPanel.getByLabel("Value for Email").inputValue(), "ada@example.test");
+    assert.equal(await flatPanel.getByLabel("Value for City").inputValue(), "London");
+
+    // Apply printed form fields as editable FreeText annotations.
+    await flatPanel.getByRole("button", { name: "Apply selected (3)" }).click();
+    await flatPanel.getByText(/Placed 3 editable text boxes/).waitFor();
+    const freeTexts = page.locator(".annotationEditorLayer .freeTextEditor");
+    await freeTexts.nth(2).waitFor();
+    const editorTexts = (await freeTexts.allInnerTexts()).map(t => t.replace(/\u00a0/g, " "));
+    assert.ok(editorTexts.some(t => t.includes("Ada Lovelace")), `Expected Ada Lovelace in ${JSON.stringify(editorTexts)}`);
+    assert.ok(editorTexts.some(t => t.includes("ada@example.test")));
+    assert.ok(editorTexts.some(t => t.includes("London")));
+
+    // Save a copy and verify FreeText annotations were exported into the saved PDF bytes.
+    const flatSavedPath = path.join(userData, "filled-flat-application.pdf");
+    await app.evaluate(({ session }, file) => {
+      globalThis.flatPdfSaved = new Promise(resolve => session.defaultSession.once("will-download", (_, item) => {
+        item.setSavePath(file);
+        item.once("done", (_, state) => resolve(state));
+      }));
+    }, flatSavedPath);
+    await page.getByRole("button", { name: "More", exact: true }).click();
+    await page.getByRole("menuitem", { name: /Save a copy/ }).click();
+    assert.equal(await app.evaluate(() => globalThis.flatPdfSaved), "completed");
+
+    const exportedFlat = await PDFDocument.load(await readFile(flatSavedPath));
+    const annots = exportedFlat.getPage(0).node.Annots();
+    assert.ok(annots, "Exported flat PDF should contain FreeText annotations");
+    const contents = annots.asArray().map(ref => {
+      const dict = exportedFlat.context.lookup(ref);
+      const val = dict?.get?.(PDFName.of("Contents"));
+      return val instanceof PDFString || val instanceof PDFHexString ? val.decodeText() : String(val ?? "");
+    });
+    assert.ok(contents.some(c => c.includes("Ada Lovelace")), `Expected Ada Lovelace in ${JSON.stringify(contents)}`);
+    assert.ok(contents.some(c => c.includes("ada@example.test")));
+    assert.ok(contents.some(c => c.includes("London")));
+
+    // Close and reopen the exact same flat PDF to verify IndexedDB markup persistence across reopen.
+    await flatPanel.getByRole("button", { name: "Close Fill Form" }).click();
+    await page.getByRole("tablist", { name: "Open documents" }).getByRole("button", { name: "Close Flat Application.pdf" }).click();
+    await app.evaluate(({ webContents }, bytes) => {
+      const target = webContents.getAllWebContents().find(c => c.getURL().startsWith("app://folio/"));
+      target.send("folio:open-file", { name: "Flat Application.pdf", data: Buffer.from(bytes, "base64") });
+    }, flatBase64);
+    await page.window.waitForFunction(() => document.title.startsWith("Flat Application.pdf"));
+    await page.locator(".annotationEditorLayer .freeTextEditor").nth(2).waitFor({ timeout: 20_000 });
+    const reopenedTexts = (await page.locator(".annotationEditorLayer .freeTextEditor").allInnerTexts()).map(t => t.replace(/\u00a0/g, " "));
+    assert.ok(reopenedTexts.some(t => t.includes("Ada Lovelace")));
+
+    // Verify Undo removes a newly placed batch cleanly.
+    await page.getByRole("button", { name: "Fill Form", exact: true }).click();
+    await flatPanel.getByRole("button", { name: "Apply selected (3)" }).click();
+    await page.locator(".annotationEditorLayer .freeTextEditor").nth(5).waitFor();
+    await flatPanel.getByRole("button", { name: "Undo last fill" }).click();
+    await flatPanel.getByText("Undid last auto-fill.").waitFor();
+    assert.equal(await page.locator(".annotationEditorLayer .freeTextEditor").count(), 3);
+
+    await flatPanel.getByRole("button", { name: "Close Fill Form" }).click();
+    await page.getByRole("tablist", { name: "Open documents" }).getByRole("button", { name: "Close Flat Application.pdf" }).click();
+    const flatDiscard = page.getByRole("dialog").getByRole("button", { name: /Discard|Close without saving/i });
+    if (await flatDiscard.count()) await flatDiscard.click();
+    console.log("ok  form fill, manual capture & flat printed forms: AcroForm, redacted AI, manual capture + alias learning, and printed FreeText fill/save/reopen/undo");
   } finally {
     await page.window.evaluate(async () => {
       try {

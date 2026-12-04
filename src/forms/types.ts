@@ -19,6 +19,7 @@ export interface FormField {
   widgetIds: string[];
   fieldName: string;
   kind: FormFieldKind;
+  source?: "acroform" | "printed";
   page: number;
   rect: number[];
   label: string;
@@ -81,4 +82,5 @@ export interface FillUndoSnapshot {
   appliedAt: number;
   fieldCount: number;
   entries: FillSnapshotEntry[];
+  printedMarkIds?: string[];
 }
