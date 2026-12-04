@@ -10,6 +10,7 @@ import { useVault } from "../vault/useVault";
 import { hasNonEmptyValue, refreshFieldCurrentValues } from "./acroForm";
 import { applyFormFills, undoFormFill } from "./applyFill";
 import { buildVaultCandidates, matchFieldsLocally, resolveCandidateValueForField, type VaultCandidate } from "./localMatch";
+import { serializeFieldValue } from "./manualCapture";
 import { clampToField } from "./transforms";
 import type { FillUndoSnapshot, FormField, ProposedFill, TransformName } from "./types";
 
@@ -23,6 +24,7 @@ interface Props {
   container: HTMLElement | null;
   undoSnapshot: FillUndoSnapshot | null;
   onUndoSnapshot: (snapshot: FillUndoSnapshot | null) => void;
+  onAppliedFills?: (applied: Map<string, string>) => void;
   onDirty: () => void;
   onFocusField: (field: FormField) => void;
   onSignField: (field: FormField) => void;
@@ -140,6 +142,7 @@ export function FormFillPanel({
   container,
   undoSnapshot,
   onUndoSnapshot,
+  onAppliedFills,
   onDirty,
   onFocusField,
   onSignField,
@@ -414,7 +417,18 @@ export function FormFillPanel({
     }
     onDirty();
     onUndoSnapshot(snapshot);
-    onFieldsUpdated(refreshFieldCurrentValues(pdf, fields));
+    const updatedFields = refreshFieldCurrentValues(pdf, fields);
+    onFieldsUpdated(updatedFields);
+    if (onAppliedFills) {
+      const appliedIds = new Set(proposals.filter(p => p.selected).map(p => p.fieldId));
+      const appliedValues = new Map<string, string>();
+      for (const field of updatedFields) {
+        if (appliedIds.has(field.id)) {
+          appliedValues.set(field.id, serializeFieldValue(field.currentValue));
+        }
+      }
+      onAppliedFills(appliedValues);
+    }
     setStatusMessage(`Applied ${applied} ${applied === 1 ? "field" : "fields"}. Save a copy to keep changes.`);
   }
 
@@ -424,6 +438,7 @@ export function FormFillPanel({
     undoFormFill(pdf, container, undoSnapshot);
     onDirty();
     onUndoSnapshot(null);
+    onAppliedFills?.(new Map());
     onFieldsUpdated(refreshFieldCurrentValues(pdf, fields));
     setStatusMessage("Undid last auto-fill.");
   }

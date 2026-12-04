@@ -14,7 +14,7 @@ const http = require("node:http");
 const os = require("node:os");
 const path = require("node:path");
 const { chatRequest, claudePrompt, customChatRequest } = require("./ai-prompt.cjs");
-const { runFormMap } = require("./ai-form-prompt.cjs");
+const { runFormMap, runLabelCleanup } = require("./ai-form-prompt.cjs");
 const { createOpenRouter } = require("./openrouter.cjs");
 const { createGemini } = require("./gemini.cjs");
 const { createAgy } = require("./agy.cjs");
@@ -585,6 +585,20 @@ function validFormMapRequest(req) {
   }
 }
 
+function validCleanLabelsRequest(req) {
+  if (!req || typeof req.id !== "string" || req.id.length === 0 || req.id.length >= 100) return false;
+  if (!["chatgpt", "claude", "agy", "gemini", "openrouter", "custom"].includes(req.provider)) return false;
+  const maxModel = req.provider === "agy" || req.provider === "gemini" || req.provider === "openrouter" || req.provider === "custom" ? 256 : 99;
+  if (typeof req.model !== "string" || req.model.length > maxModel) return false;
+  if (typeof req.documentName !== "string" || req.documentName.length > 512) return false;
+  if (!Array.isArray(req.fields) || req.fields.length === 0 || req.fields.length > 60) return false;
+  try {
+    return JSON.stringify(req).length < 100_000;
+  } catch {
+    return false;
+  }
+}
+
 function register(handle, send, { confirmLocal } = {}) {
   if (confirmLocal) confirmLocalAddress = confirmLocal;
   cleanStaleClaudeFolders();
@@ -705,6 +719,32 @@ function register(handle, send, { confirmLocal } = {}) {
         code: error?.code ?? "",
         link: error?.link ?? "",
       };
+    } finally {
+      active.delete(req.id);
+    }
+  });
+  handle("folio:ai-clean-labels", async (_event, req) => {
+    if (!validCleanLabelsRequest(req) || active.has(req.id)) {
+      return { ok: false, error: "Invalid label-cleanup request." };
+    }
+    if (active.size >= MAX_ACTIVE) {
+      return { ok: false, error: "Another AI request is still in progress." };
+    }
+    const controller = new AbortController();
+    active.set(req.id, controller);
+    const ask = { chatgpt: askChatGPT, claude: askClaude, agy: agy.ask, gemini: gemini.ask, openrouter: openRouter.ask, custom: customEndpoint.ask }[req.provider];
+    try {
+      return await runLabelCleanup({
+        askProvider: ask,
+        model: req.model,
+        payload: { documentName: req.documentName, fields: req.fields },
+        signal: controller.signal,
+      });
+    } catch (error) {
+      if (controller.signal.aborted || error?.code === "aborted") {
+        return { ok: false, cancelled: true };
+      }
+      return { ok: false, error: error?.message || "Label cleanup failed." };
     } finally {
       active.delete(req.id);
     }

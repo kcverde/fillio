@@ -139,6 +139,33 @@ interface AiFormMapResult {
   link?: string;
 }
 
+interface AiCleanLabelsRequest {
+  id: string;
+  provider: "chatgpt" | "claude" | "agy" | "gemini" | "openrouter" | "custom";
+  model: string;
+  documentName: string;
+  fields: {
+    fieldId: string;
+    fieldName: string;
+    label: string;
+    nearbyText: string;
+    sectionHeading: string;
+  }[];
+}
+
+interface AiCleanLabelsResult {
+  ok: boolean;
+  labels?: {
+    fieldId: string;
+    label: string;
+    category: import("./vault/types").VaultCategory;
+    key: string;
+    sensitive: boolean;
+  }[];
+  cancelled?: boolean;
+  error?: string;
+}
+
 interface FolioAi {
   status(): Promise<AiStatus>;
   signInChatGPT(): Promise<{ ok: boolean; status?: AiStatus["chatgpt"]; error?: string }>;
@@ -156,6 +183,7 @@ interface FolioAi {
   ask(request: { id: string; provider: "chatgpt" | "claude" | "agy" | "gemini" | "openrouter" | "custom"; model: string; document: { name: string; text: string; truncated: boolean; recognized: boolean };
     messages: AiMessage[] }): Promise<boolean>;
   mapForm(request: AiFormMapRequest): Promise<AiFormMapResult>;
+  cleanLabels(request: AiCleanLabelsRequest): Promise<AiCleanLabelsResult>;
   cancel(id: string): Promise<boolean>;
   onEvent(callback: (event: AiEvent) => void): () => void;
 }
