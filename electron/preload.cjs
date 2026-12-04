@@ -93,6 +93,7 @@ contextBridge.exposeInMainWorld("folioDesktop", {
     customModels: () => ipcRenderer.invoke("folio:ai-custom-models"),
     ask: (request) => ipcRenderer.invoke("folio:ai-ask", request),
     mapForm: (request) => ipcRenderer.invoke("folio:ai-form-map", request),
+    cleanLabels: (request) => ipcRenderer.invoke("folio:ai-clean-labels", request),
     cancel: (id) => ipcRenderer.invoke("folio:ai-cancel", id),
     /** Called with { id, type: "delta" | "done" | "error", text?, message?, code?, link? } for every answer. */
     onEvent(callback) {

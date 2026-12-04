@@ -46,10 +46,19 @@ import { VersionHistoryPanel } from "./VersionHistoryPanel";
 import { saveVersion, type PdfChange } from "./versionHistory";
 import { SettingsDialog } from "./SettingsDialog";
 import { VaultModal, type VaultAction } from "./vault/VaultModal";
-import { extractAcroFormFields, refreshFieldCurrentValues } from "./forms/acroForm";
+import { vaultStore } from "./vault/store";
+import type { VaultSnapshot } from "./vault/types";
+import { extractAcroFormFields, findSpatialLabelForRect, refreshFieldCurrentValues } from "./forms/acroForm";
 import { pulseFieldOnPage } from "./forms/applyFill";
+import { CaptureBar } from "./forms/CaptureBar";
 import { FormFillPanel } from "./forms/FormFillPanel";
 import { FormSuggestion } from "./forms/FormSuggestion";
+import {
+  buildCaptureCandidates,
+  createCaptureBaseline,
+  type CaptureBaseline,
+  type CapturedObservation,
+} from "./forms/manualCapture";
 import type { FillUndoSnapshot, FormField } from "./forms/types";
 import { ChangelogDialog } from "./ChangelogDialog";
 import { PrintDialog } from "./PrintDialog";
@@ -319,8 +328,21 @@ export default function App({ tabs, tabKey, upgradeNotes }: { tabs: DocumentTabs
   const [formOpen, setFormOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [formFields, setFormFields] = useState<FormField[]>([]);
+  const formFieldsRef = useRef<FormField[]>([]);
+  formFieldsRef.current = formFields;
   const [formDismissed, setFormDismissed] = useState(false);
   const [formUndoSnapshot, setFormUndoSnapshot] = useState<FillUndoSnapshot | null>(null);
+  // Manual-capture tracking stays strictly in memory (never written to disk/localStorage) so password-protected PDFs stay private.
+  const [captureBaseline, setCaptureBaseline] = useState<CaptureBaseline>(() => createCaptureBaseline([]));
+  const [captureBaselineReady, setCaptureBaselineReady] = useState(false);
+  const [appliedByFillio, setAppliedByFillio] = useState<Map<string, string>>(() => new Map());
+  const [acroObservations, setAcroObservations] = useState<Map<string, CapturedObservation>>(() => new Map());
+  const [freeTextObservations, setFreeTextObservations] = useState<Map<string, CapturedObservation>>(() => new Map());
+  const [dismissedCaptureIds, setDismissedCaptureIds] = useState<Set<string>>(() => new Set());
+  const [captureAfterSave, setCaptureAfterSave] = useState(false);
+  const [captureVault, setCaptureVault] = useState<VaultSnapshot | null>(null);
+  const [captureProfileId, setCaptureProfileId] = useState<string | null>(null);
+  const freeTextLabelCache = useRef<Map<string, { label: string; nearbyText: string; sectionHeading: string }>>(new Map());
   const [aiContext, setAiContext] = useState<AiContext | null>(null);
   const [ocr, setOcr] = useState<OcrSession | null>(null);
   const [ocrVersion, setOcrVersion] = useState(0);
@@ -988,13 +1010,166 @@ export default function App({ tabs, tabKey, upgradeNotes }: { tabs: DocumentTabs
     setFormFields([]);
     setFormDismissed(false);
     setFormUndoSnapshot(null);
+    setCaptureBaseline(createCaptureBaseline([]));
+    setCaptureBaselineReady(false);
+    setAppliedByFillio(new Map());
+    setAcroObservations(new Map());
+    setFreeTextObservations(new Map());
+    setDismissedCaptureIds(new Set());
+    setCaptureAfterSave(false);
+    freeTextLabelCache.current.clear();
     if (!doc) return;
     let current = true;
-    void extractAcroFormFields(doc.pdf).then(extracted => {
-      if (current) setFormFields(extracted);
+    void Promise.all([extractAcroFormFields(doc.pdf), doc.markupReady.catch(() => {})]).then(([extracted]) => {
+      if (!current) return;
+      setFormFields(extracted);
+      const initialFreeText = (markupRef.current?.state.marks ?? [])
+        .filter(m => m.type === "freetext")
+        .map(m => m.id);
+      setCaptureBaseline(createCaptureBaseline(extracted, initialFreeText));
+      setCaptureBaselineReady(true);
     }).catch(() => {});
     return () => { current = false; };
   }, [doc]);
+
+  // Capture newly committed FreeText annotations placed near printed flat-form labels.
+  useEffect(() => {
+    if (!doc || !captureBaselineReady) return;
+    const newFreeTexts = markup.marks.filter(
+      m => m.type === "freetext" && !captureBaseline.freeTextIds.has(m.id) && m.text.trim().length > 0,
+    );
+    if (!newFreeTexts.length) {
+      setFreeTextObservations(prev => (prev.size ? new Map() : prev));
+      return;
+    }
+    let current = true;
+    void (async () => {
+      const next = new Map<string, CapturedObservation>();
+      for (const mark of newFreeTexts) {
+        const rect = Array.isArray(mark.data?.rect) ? (mark.data.rect as number[]) : null;
+        if (!rect || rect.length < 4) continue;
+        const cacheKey = `${mark.id}:${mark.page}:${rect.map(n => Math.round(n)).join(",")}`;
+        let spatial = freeTextLabelCache.current.get(cacheKey);
+        if (!spatial) {
+          spatial = await findSpatialLabelForRect(doc.pdf, mark.page + 1, rect);
+          if (!current) return;
+          freeTextLabelCache.current.set(cacheKey, spatial);
+        }
+        // Only capture FreeText boxes placed beside a printed label so normal margin comments stay quiet.
+        if (!spatial.label) continue;
+        const id = `freetext:${mark.id}`;
+        next.set(id, {
+          id,
+          sourceKind: "freetext",
+          fieldId: mark.id,
+          fieldName: spatial.label,
+          label: spatial.label,
+          alternativeText: "",
+          nearbyText: spatial.nearbyText,
+          sectionHeading: spatial.sectionHeading,
+          page: mark.page + 1,
+          value: mark.text.trim(),
+          fieldKind: "text",
+        });
+      }
+      if (current) setFreeTextObservations(next);
+    })();
+    return () => { current = false; };
+  }, [doc, captureBaselineReady, captureBaseline, markup.marks]);
+
+  const recordFormControlEdit = useCallback((target: EventTarget | null): boolean => {
+    if (!(target instanceof HTMLElement)) return false;
+    const control = target.closest<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>(".annotationLayer :is(input, textarea, select)");
+    if (!control) return false;
+    const elementId = control.getAttribute("data-element-id");
+    if (!elementId) return false;
+    const field = formFieldsRef.current.find(f => f.widgetIds.includes(elementId));
+    if (!field || field.readOnly || field.kind === "signature") return false;
+
+    let value = "";
+    if (field.kind === "radio" && control instanceof HTMLInputElement) {
+      if (!control.checked) return false;
+      value = field.radioOptions?.find(o => o.widgetId === elementId)?.buttonValue ?? "";
+    } else if (field.kind === "checkbox" && control instanceof HTMLInputElement) {
+      value = control.checked ? "true" : "";
+    } else if (field.kind === "choice" && control instanceof HTMLSelectElement) {
+      value = control.multiple
+        ? Array.from(control.selectedOptions).map(o => o.value).join(", ")
+        : control.value;
+    } else if (control instanceof HTMLInputElement || control instanceof HTMLTextAreaElement) {
+      value = control.value;
+    }
+
+    const obs: CapturedObservation = {
+      id: field.id,
+      sourceKind: "acroform",
+      fieldId: field.id,
+      fieldName: field.fieldName,
+      label: field.label,
+      alternativeText: field.alternativeText,
+      nearbyText: field.nearbyText,
+      sectionHeading: field.sectionHeading,
+      page: field.page,
+      value: value.trim(),
+      fieldKind: field.kind,
+      maxLen: field.maxLen,
+    };
+
+    setAcroObservations(prev => {
+      const next = new Map(prev);
+      if (!obs.value) next.delete(obs.id);
+      else next.set(obs.id, obs);
+      return next;
+    });
+    // Editing a previously dismissed field to a new value makes it eligible for capture again.
+    setCaptureAfterSave(false);
+    setDismissedCaptureIds(prev => {
+      if (!prev.has(obs.id)) return prev;
+      const next = new Set(prev);
+      next.delete(obs.id);
+      return next;
+    });
+    return obs.value.length > 0;
+  }, []);
+
+  const allCaptureObservations = useMemo(
+    () => [...acroObservations.values(), ...freeTextObservations.values()],
+    [acroObservations, freeTextObservations],
+  );
+  const hasCaptureObservations = allCaptureObservations.length > 0;
+
+  // Lazily load Vault only after the user enters a manual form value so opening a PDF never prompts the OS keyring.
+  useEffect(() => {
+    if (!hasCaptureObservations) return;
+    const store = vaultStore();
+    let activeLoad = true;
+    const refresh = () => {
+      void store.load().then(snap => {
+        if (!activeLoad) return;
+        setCaptureVault(snap);
+        const profiles = snap.data?.profiles ?? [];
+        setCaptureProfileId(prev => {
+          if (prev && profiles.some(p => p.id === prev)) return prev;
+          return (profiles.find(p => p.isDefault) ?? profiles[0])?.id ?? null;
+        });
+      }).catch(() => {});
+    };
+    const unsubscribe = store.onChanged(refresh);
+    refresh();
+    return () => { activeLoad = false; unsubscribe(); };
+  }, [hasCaptureObservations]);
+
+  const captureCandidates = useMemo(() => {
+    if (!hasCaptureObservations) return [];
+    return buildCaptureCandidates({
+      observations: allCaptureObservations,
+      baseline: captureBaseline,
+      appliedByFillio,
+      dismissedIds: dismissedCaptureIds,
+      vault: captureVault?.data ?? null,
+      profileId: captureProfileId,
+    });
+  }, [hasCaptureObservations, allCaptureObservations, captureBaseline, appliedByFillio, dismissedCaptureIds, captureVault, captureProfileId]);
 
   const fillableFormCount = useMemo(
     () => formFields.filter(f => !f.readOnly && f.kind !== "signature").length,
@@ -1136,6 +1311,7 @@ export default function App({ tabs, tabKey, upgradeNotes }: { tabs: DocumentTabs
 
   const download = async () => {
     if (contentRef.current && !(await contentRef.current.finish())) return;
+    const capturedActive = recordFormControlEdit(document.activeElement);
     const doc = docRef.current;
     if (!doc || savingCopy.current) return;
     savingCopy.current = true;
@@ -1162,6 +1338,7 @@ export default function App({ tabs, tabKey, upgradeNotes }: { tabs: DocumentTabs
       }
       if (docRef.current !== doc) return;
       setError(null);
+      if (capturedActive || captureCandidates.length > 0) setCaptureAfterSave(true);
       if (doc.sourceId) {
         await openBytes(name, withText.bytes, undefined, beginOpen(), organizedPage(pageRef.current), undefined, doc, organized);
       } else if (organized) {
@@ -1685,7 +1862,9 @@ export default function App({ tabs, tabKey, upgradeNotes }: { tabs: DocumentTabs
             onInput={event => {
               // Form values live in the PDF until a copy is saved. Folio only auto-saves its own markup.
               if ((event.target as HTMLElement).closest(".annotationLayer :is(input, textarea, select)")) markDirty();
-            }}>
+            }}
+            onChange={event => recordFormControlEdit(event.target)}
+            onBlurCapture={event => recordFormControlEdit(event.target)}>
             <div ref={innerRef} className="pdfViewer" />
           </div>
           {contentEditing && doc && <ContentEditor key={doc.pdf.loadingTask.docId} ref={contentRef} nextSelection={nextSelection} pdf={doc.pdf} viewer={viewerRef.current!} bus={busRef.current!}
@@ -1860,6 +2039,17 @@ export default function App({ tabs, tabKey, upgradeNotes }: { tabs: DocumentTabs
             container={container}
             undoSnapshot={formUndoSnapshot}
             onUndoSnapshot={setFormUndoSnapshot}
+            onAppliedFills={applied => {
+              setAppliedByFillio(applied);
+              // Clear any stale manual observations for fields just written by Fillio Auto-Fill.
+              if (applied.size) {
+                setAcroObservations(prev => {
+                  const next = new Map(prev);
+                  for (const id of applied.keys()) next.delete(id);
+                  return next;
+                });
+              }
+            }}
             onDirty={markDirty}
             onFocusField={focusFormField}
             onSignField={signFormField}
@@ -1945,7 +2135,7 @@ export default function App({ tabs, tabKey, upgradeNotes }: { tabs: DocumentTabs
         ((signatureTargets.length === 1 && signatureTargets[0].kind === "field") || signatureTargets.some(target => target.kind === "label")) &&
         <SignatureSuggestion key={doc.id + ":" + page + ":" + signatureTargets.length} targets={signatureTargets} page={page} placing={!!pendingStamp} onSign={(image, rect) => addSignature(page, image, rect)}
           onReview={startSigning} onDismiss={dismissSignatureSuggestion} />}
-      {active && doc && !contentEditing && !focus && !signing && !dialog && !formOpen && !formDismissed && fillableFormCount > 0 &&
+      {active && doc && !contentEditing && !focus && !signing && !dialog && !formOpen && !formDismissed && fillableFormCount > 0 && captureCandidates.length === 0 &&
         !(signatureTargets.length > 0 && !dismissedSignaturePages.includes(page) &&
           ((signatureTargets.length === 1 && signatureTargets[0].kind === "field") || signatureTargets.some(target => target.kind === "label"))) && (
           <FormSuggestion
@@ -1954,6 +2144,34 @@ export default function App({ tabs, tabKey, upgradeNotes }: { tabs: DocumentTabs
             onDismiss={() => setFormDismissed(true)}
           />
         )}
+      {active && doc && !contentEditing && !focus && !signing && !dialog && captureCandidates.length > 0 && (
+        <CaptureBar
+          docName={doc.name}
+          vaultSnapshot={captureVault}
+          targetProfileId={captureProfileId}
+          onTargetProfileChange={setCaptureProfileId}
+          candidates={captureCandidates}
+          afterSave={captureAfterSave}
+          onSaved={(ids, count) => {
+            setDismissedCaptureIds(prev => {
+              const next = new Set(prev);
+              for (const id of ids) next.add(id);
+              return next;
+            });
+            setCaptureAfterSave(false);
+            flash(`Saved ${count} ${count === 1 ? "detail" : "details"} to Vault.`);
+          }}
+          onDismissAll={ids => {
+            setDismissedCaptureIds(prev => {
+              const next = new Set(prev);
+              for (const id of ids) next.add(id);
+              return next;
+            });
+            setCaptureAfterSave(false);
+          }}
+          onOpenVault={() => openVault()}
+        />
+      )}
 
       {updateVersion && (
         <div className="update-card" role="status">

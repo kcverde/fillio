@@ -13,6 +13,7 @@ const {
   extractJsonObject,
   prepareVaultForPrompt,
   runFormMap,
+  runLabelCleanup,
   validateFormMappings,
 } = require("../electron/ai-form-prompt.cjs");
 const { createAgy } = require("../electron/agy.cjs");
@@ -319,4 +320,33 @@ test("all 6 provider adapters support custom { instructions, input } form-mappin
   const customResult = await runFormMap({ askProvider: custom.ask, model: "local-llama", payload, signal: new AbortController().signal });
   assert.equal(customResult.mappings[0].fieldId, "f2");
   assert.equal(customBody.includes(SECRET_SSN), false);
+});
+
+test("runLabelCleanup sends only field metadata (never user values) and validates returned categories and sensitivity", async () => {
+  let capturedInput = "";
+  const result = await runLabelCleanup({
+    model: "test-model",
+    payload: {
+      documentName: "intake.pdf",
+      fields: [
+        { fieldId: "f1", fieldName: "p1_sec2_q4", label: "p1_sec2_q4", nearbyText: "Left: Tax ID", sectionHeading: "Part 1" },
+      ],
+    },
+    askProvider: async ({ customPrompt }, emit) => {
+      capturedInput = customPrompt.input;
+      emit(JSON.stringify({
+        labels: [
+          { fieldId: "f1", label: "Federal Tax ID", category: "ids", key: "tax_id", sensitive: false },
+          { fieldId: "unknown_id", label: "Should drop", category: "custom", key: "drop", sensitive: false },
+        ],
+      }));
+    },
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.labels.length, 1);
+  assert.equal(result.labels[0].label, "Federal Tax ID");
+  assert.equal(result.labels[0].category, "ids");
+  // ids category must always force sensitive: true
+  assert.equal(result.labels[0].sensitive, true);
+  assert.equal(capturedInput.includes(SECRET_SSN), false);
 });

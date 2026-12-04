@@ -1971,3 +1971,134 @@ body:has(.signature-field-picker) .signature-suggestion { display: none; }
   animation: folio-field-pulse 0.8s ease-out 2;
   border-radius: 3px;
 }
+
+/* ── Manual Form Capture ──────────────────────────────────────────────── */
+.folio-capture-anchor {
+  position: fixed;
+  bottom: 60px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 22;
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  max-width: calc(100vw - 24px);
+}
+
+.folio-capture-pill {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: max-content;
+  max-width: 100%;
+  padding: 9px 14px;
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  box-shadow: var(--shadow-lg);
+  font-size: 13px;
+}
+
+.folio-capture-popover {
+  width: min(440px, calc(100vw - 24px));
+  max-height: min(62vh, 520px);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  box-shadow: var(--shadow-lg);
+  font-size: 13px;
+}
+
+.folio-capture-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.folio-capture-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 8px;
+}
+.folio-capture-profile {
+  display: grid;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--text-2);
+  flex: 1 1 160px;
+}
+.folio-capture-profile select,
+.folio-capture-row select,
+.folio-capture-label-input {
+  padding: 5px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 12.5px;
+  min-width: 0;
+}
+
+.folio-capture-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  display: grid;
+  gap: 8px;
+}
+.folio-capture-row {
+  display: grid;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+}
+.folio-capture-row.muted { opacity: 0.6; }
+.folio-capture-row-top {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.folio-capture-label-input { flex: 1 1 auto; }
+.folio-capture-value-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12.5px;
+}
+.folio-capture-val { overflow-wrap: anywhere; font-weight: 500; }
+.folio-capture-diff { color: var(--text-2); font-size: 11.5px; overflow-wrap: anywhere; }
+.folio-capture-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.folio-capture-sensitive {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--text-2);
+  cursor: pointer;
+}
+.folio-capture-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
+}

@@ -495,6 +495,23 @@ export function refreshFieldCurrentValues(pdf: PDFDocumentProxy, fields: FormFie
   });
 }
 
+/** Finds the nearest printed label/section heading around an arbitrary PDF user-space rect (used for FreeText capture). */
+export async function findSpatialLabelForRect(
+  pdf: PDFDocumentProxy,
+  pageNumber: number,
+  rect: number[],
+): Promise<{ label: string; nearbyText: string; sectionHeading: string }> {
+  if (pageNumber < 1 || pageNumber > pdf.numPages) return { label: "", nearbyText: "", sectionHeading: "" };
+  try {
+    const page = await pdf.getPage(pageNumber);
+    const textContent = await page.getTextContent();
+    const boxes = extractTextBoxes(textContent.items);
+    return findSpatialContext(normalizeRect(rect), boxes, false);
+  } catch {
+    return { label: "", nearbyText: "", sectionHeading: "" };
+  }
+}
+
 export function hasNonEmptyValue(field: FormField): boolean {
   if (typeof field.currentValue === "boolean") return field.currentValue;
   if (Array.isArray(field.currentValue)) return field.currentValue.length > 0;

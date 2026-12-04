@@ -31,6 +31,24 @@ async function buildFormFixturePdf() {
   agree.addToPage(page, { x: 48, y: 550, width: 16, height: 16 });
   page.drawText("Confirm details are accurate", { x: 72, y: 553, size: 11, font });
 
+  page.drawText("Direct Callback Line:", { x: 48, y: 506, size: 11, font });
+  const callbackPhone = form.createTextField("direct_callback_line");
+  callbackPhone.addToPage(page, { x: 170, y: 500, width: 220, height: 22 });
+
+  return Buffer.from(await doc.save()).toString("base64");
+}
+
+async function buildFollowupFormPdf() {
+  const doc = await PDFDocument.create();
+  const font = await doc.embedFont(StandardFonts.Helvetica);
+  const page = doc.addPage([612, 792]);
+  const form = doc.getForm();
+
+  page.drawText("FOLLOW-UP FORM", { x: 48, y: 740, size: 16, font });
+  page.drawText("Direct Callback Line:", { x: 48, y: 690, size: 11, font });
+  const phone = form.createTextField("f2_opaque_callback");
+  phone.addToPage(page, { x: 170, y: 684, width: 220, height: 22 });
+
   return Buffer.from(await doc.save()).toString("base64");
 }
 
@@ -130,7 +148,7 @@ export async function checkFormFill(app, page, userData) {
 
     // Form detection banner should appear and open the Fill Form panel.
     const banner = page.getByRole("region", { name: "Form detected" });
-    await banner.getByText("Form detected · 4 fields").waitFor();
+    await banner.getByText("Form detected · 5 fields").waitFor();
     await banner.getByRole("button", { name: "Auto-fill", exact: true }).click();
 
     const panel = page.getByRole("complementary", { name: "Fill Form" });
@@ -185,10 +203,48 @@ export async function checkFormFill(app, page, userData) {
     assert.equal(await page.locator(".annotationLayer input[name='f1_opaque_ref']").inputValue(), "");
     assert.equal(await page.locator(".annotationLayer input[name='agree_terms']").isChecked(), false);
 
-    // Close Fill Form panel and the test document tab.
+    // Close Fill Form panel, then verify Phase 3 manual entry capture + alias learning.
     await panel.getByRole("button", { name: "Close Fill Form" }).click();
+
+    // Auto-filled values were undone; now type a new phone number manually into the empty custom field.
+    const manualPhone = "(415) 555-0199";
+    const callbackInput = page.locator(".annotationLayer input[name='direct_callback_line']");
+    await callbackInput.fill(manualPhone);
+    await callbackInput.blur();
+
+    const capturePill = page.getByRole("region", { name: "Save entered form details" });
+    await capturePill.getByText("1 new detail entered").waitFor();
+    await capturePill.getByRole("button", { name: "Save to Vault", exact: true }).click();
+
+    const captureDialog = page.getByRole("dialog", { name: "Save form details to Vault" });
+    await captureDialog.waitFor();
+    await captureDialog.getByText(manualPhone).waitFor();
+    await captureDialog.getByRole("button", { name: "Save 1 to Vault", exact: true }).click();
+    await capturePill.waitFor({ state: "detached" });
+
+    // Open a second form with an opaque field name paired with the same printed label ("Direct Callback Line")
+    // and verify instant offline local match via the learned alias (zero AI calls).
+    const followupBase64 = await buildFollowupFormPdf();
+    await app.evaluate(({ webContents }, bytes) => {
+      const target = webContents.getAllWebContents().find(c => c.getURL().startsWith("app://folio/"));
+      target.send("folio:open-file", { name: "Follow-up Form.pdf", data: Buffer.from(bytes, "base64") });
+    }, followupBase64);
+    await page.window.waitForFunction(() => document.title.startsWith("Follow-up Form.pdf"));
+    await page.locator(".annotationLayer input[name='f2_opaque_callback']").waitFor({ timeout: 20_000 });
+    await page.getByRole("region", { name: "Form detected" }).getByRole("button", { name: "Auto-fill", exact: true }).click();
+    const followupPanel = page.getByRole("complementary", { name: "Fill Form" });
+    await followupPanel.getByLabel("Value for Direct Callback Line").waitFor();
+    assert.equal(await followupPanel.getByLabel("Value for Direct Callback Line").inputValue(), manualPhone);
+    // Confirm no additional AI HTTP request was made for the second form.
+    assert.equal(outboundBodies.length, 1);
+
+    await followupPanel.getByRole("button", { name: "Close Fill Form" }).click();
+    await page.getByRole("tablist", { name: "Open documents" }).getByRole("button", { name: "Close Follow-up Form.pdf" }).click();
     await page.getByRole("tablist", { name: "Open documents" }).getByRole("button", { name: "Close Intake Form.pdf" }).click();
-    console.log("ok  form fill: banner detection, offline local match, redacted AI map, local secret resolve, apply, saved PDF persistence, and undo");
+    // Dismiss unsaved-changes confirmation if closing the manually edited Intake Form asks.
+    const discard = page.getByRole("dialog").getByRole("button", { name: /Discard|Close without saving/i });
+    if (await discard.count()) await discard.click();
+    console.log("ok  form fill & manual capture: banner, offline match, redacted AI map, apply, save, undo, manual capture to vault, and learned-alias auto-fill");
   } finally {
     await page.window.evaluate(async () => {
       try {
