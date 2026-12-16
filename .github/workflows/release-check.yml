@@ -26,7 +26,20 @@ jobs:
         shell: bash # -o pipefail, so a failed check isn't hidden by tee
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: node scripts/check-release.mjs 2>&1 | tee result.txt
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == "schedule" ]]; then
+            # Match GitHub's latest release, which excludes drafts and prereleases.
+            if ! count=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 1 \
+              --exclude-drafts --exclude-pre-releases --json tagName --jq 'length'); then
+              echo "Couldn't list published releases." | tee result.txt
+              exit 1
+            fi
+            if [[ "$count" == "0" ]]; then
+              echo "Skipping the daily check until the first stable release is published."
+              exit 0
+            fi
+          fi
+          node scripts/check-release.mjs 2>&1 | tee result.txt
       - name: Open an issue
         if: failure()
         env:
